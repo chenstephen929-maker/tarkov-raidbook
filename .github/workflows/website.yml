@@ -1,0 +1,53 @@
+name: Private website
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: raidbook-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Verify website and game data
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify files and serve a test request
+        run: sh tools/check.sh
+
+  package:
+    name: Build private downloads
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    environment: private-preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Create single-file edition
+        run: python3 tools/standalone.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Raidbook-server
+          path: public/
+          retention-days: 14
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Raidbook-offline
+          path: build/Raidbook.html
+          retention-days: 14
+          if-no-files-found: error
+

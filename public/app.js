@@ -1,0 +1,356 @@
+'use strict';
+const $=q=>document.querySelector(q), $$=q=>[...document.querySelectorAll(q)];
+const paths={
+ map:"M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2z M9 3v16m6-14v16",
+ tasks:"M8 5H5v16h14V5h-3M9 3h6v4H9z M8 13l3 3 5-5",
+ market:"m3 4 10 0 8 8-9 9-9-9z M8 8h.01 M8 7a1 1 0 1 0 .01 0",
+ help:"M22 12A10 10 0 1 1 2 12a10 10 0 1 1 20 0 M9 9a3 3 0 1 1 4.5 2.6Q12 12.2 12 14M12 17h.01",
+ search:"M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0 M16 16l5 5", down:"m6 9 6 6 6-6",
+ extract:"M11 4H4v16h7 M10 12h11m-5-5 5 5-5 5",
+ boss:"M9 21v-3H6v-3A8 8 0 1 1 18 15v3h-3v3z M9 10a1 1 0 1 0 .01 0 M15 10a1 1 0 1 0 .01 0 M12 14h.01",
+ key:"M14 14a6 6 0 1 0-4-4l-7 7v4h4v-3h3v-2z M16 8h.1",
+ loot:"M2 9l5-6h10l5 6-10 12zM2 9h20M12 3 8 9l4 12 4-12-4-6",
+ landmark:"M12 22S4 14 4 10a8 8 0 0 1 16 0c0 4-8 12-8 12z M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+ plus:"M5 12h14M12 5v14", minus:"M5 12h14", close:"M5 5l14 14 M5 19 19 5",
+ fit:"M12 2v3m0 14v3M2 12h3m14 0h3 M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0 M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+ expand:"M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6", star:"m12 2 3 6.5 7 .9-5 5 1 7-6-3.4-6 3.4 1-7-5-5 7-.9z",
+ layers:"M2 7l10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5", clock:"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2",
+ user:"M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21v-2a8 6 0 0 1 16 0v2",
+ check:"m4 12 5 5L20 6", book:"M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
+ box:"m2 7 10-5 10 5v10l-10 5-10-5z M2 7l10 5 10-5M12 12v10M7 4.5l10 5"
+};
+function ic(k,n=18){return '<svg width="'+n+'" height="'+n+'" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[k]+'"/></svg>'}
+const e=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;').replace(/>/g,'&gt;');
+const lower=s=>String(s||'').toLowerCase().replace(/\s/g,'');
+const read=(k,d)=>{try{return JSON.parse(localStorage['rb:'+k])??d}catch{return d}};
+const save=(k,v)=>{try{localStorage['rb:'+k]=JSON.stringify(v)}catch{toast('浏览器未允许保存进度')}};
+const el=$('#app'),dlg=$('#modal');
+let mode=read('mode','pvp'),page,atlas=[],maps=[],allTasks=[],trade=[],story=[],prices,epoch=0,timeout;
+let done=read('done',{}),stars=read('stars',{}),mapid=read('map','customs'),selected=null,guide=null,floor=0,zoom=1,dx=0,dy=0;
+const names={map:'战术地图',tasks:'任务攻略',market:'物品行情'};
+const tags={extract:['撤离点','#59e2ac'],boss:['Boss 出没','#ff7068'],loot:['高价值物资','#ffc261'],key:['钥匙房','#c59afe'],landmark:['地标','#8acbff'],tasks:['任务目标','#ffe8bd']};
+const visible=read('layers',{extract:true,boss:true,key:true,landmark:true,loot:true});
+function toast(s){$('#toast').textContent=s;$('#toast').classList.add('show');clearTimeout(timeout);timeout=setTimeout(()=>$('#toast').classList.remove('show'),3000)}
+function modal(s,cls=''){dlg.className=cls;dlg.innerHTML='<button class="icon x" data-act="close" aria-label="关闭">'+ic('close')+'</button>'+s;dlg.showModal();dlg.scrollTop=0}
+const label=(k,label,action)=>'<button class="icon" data-act="'+action+'" title="'+label+'" aria-label="'+label+'">'+ic(k,20)+'</button>';
+function link(url,name){return /^https:\/\//.test(url)?'<a class="link" href="'+e(url)+'" target="_blank" rel="noopener noreferrer">'+e(name)+'</a>':''}
+const byId=id=>maps.find(m=>m.id===id)||maps.find(m=>m.base===id),mn=id=>byId(id)?.name||id;
+const json=async url=>{const r=await fetch(url);if(!r.ok)throw Error(url+' '+r.status);return r.json()};
+function search(id,hint,q){return '<label class="search">'+ic('search')+'<input id="'+id+'" type="search" placeholder="'+hint+'" aria-label="'+hint+'" value="'+e(q)+'"></label>'}
+function segment(obj,value,key){return '<div class="segment">'+Object.entries(obj).map(([k,v])=>'<button data-'+key+'="'+k+'" class="'+(value===k?'active':'')+'">'+v+'</button>').join('')+'</div>'}
+function selector(id,options,value){return '<label class="select"><select aria-label="'+e(options[0][1])+'" id="'+id+'">'+options.map(([i,n])=>'<option value="'+e(i)+'" '+(i===value?'selected':'')+'>'+e(n)+'</option>').join('')+'</select>'+ic('down',15)+'</label>'}
+function fmt(t){if(!t)return '暂无记录';const d=new Date(t);return Number.isNaN(+d)?'暂无记录':d.toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})}
+const has=(k,id)=>!!k[mode+':'+id];
+function flip(k,obj,id){const a=mode+':'+id;if(obj[a])delete obj[a];else obj[a]=true;save(k,obj)}
+function go(p){dlg.close();if(location.hash==='#'+p)render();else location.hash=p}
+$('#help').innerHTML=ic('help',20);
+$('#nav').innerHTML=Object.entries(names).map(([k,n])=>'<a href="#'+k+'" id="nav-'+k+'">'+ic(k,19)+n+'</a>').join('');
+
+let cur,activeMarkers=[],locSearch='',mapFav=false,listOpen=false,chosen=null,fitW,fitH,w,h,scale0,st,pending=false;
+const tips={customs:'先记住河、桥和红仓库三个地标。过桥前先找好对岸掩体，宿舍区交火频繁，可以绕行。','ground-zero':'沿主干道辨认楼名和路口。先确认能用的撤离点，再进楼找任务物品。',woods:'先找湖边、锯木厂和山脊定位。地图边缘有雷区，留意警告牌。',interchange:'先确认商场内外与楼层。停车场较暗，记住进楼的扶梯和出口。',factory:'先记住所在楼层和铁门编号。地下通道可以绕开部分交火区。'};
+function mapPage(){
+ cur=byId(mapid)||atlas[0];mapid=cur.id;
+ if(!cur.floors?.[floor])floor=0;
+ const fs=cur.floors||[];
+ activeMarkers=[...(guide?.marks||[]),...cur.markers];
+ el.innerHTML=`<div id="mapview"><aside id="side">
+ <div class="maphead"><div class="eyebrow">作战区域</div><button id="choose" data-act="choose"><strong>${e(cur.name)}</strong> <span>${e(cur.nameEn)}</span>${ic('down',19)}</button>
+ <div class="stats">${cur.duration?ic('clock',15)+e(cur.duration)+' 分钟':''} ${cur.players?ic('user',15)+e(cur.players)+' 人':''}</div></div>
+ <div class="asidebody">${search('loc','搜索地名、钥匙、撤离点',locSearch)}
+ <div id="filters"></div><div id="matches"></div></div>
+ <div class="tip"><b>${ic('book',16)} 新手提示</b><p>${e(tips[cur.base]||'每局可用出口不同。按两次 O 确认本局可用撤离点，再检查是否需要钥匙、费用或其他条件。')}</p></div>
+ <div class="sidefoot"><button data-act="atlasinfo">${ic('help',16)} 地图说明与来源</button>${link(cur.url,'原图参考')}</div>
+ </aside><section id="stage" aria-label="交互地图" tabindex="0">
+ <div id="scene"><img alt="${e(cur.name)}地图" id="base" draggable="false" src="${e(fs[floor]?.image||cur.image)}"></div><div id="markers"></div>
+ <div id="tools">${label('expand','切换全屏地图','expand')}<div>${label('plus','放大','in')}${label('minus','缩小','out')}${label('fit','复位','fit')}</div></div>
+ <div class="mobiletools"><button data-act="layers">${ic('layers')} ${e(cur.name)} · 图层</button><button data-act="choose">换地图</button></div>
+ <div id="mapnote">${guide?`<button data-act="backTask">${ic('tasks')} ${e(guide.t.name)} · 返回攻略</button><button data-act="cancelGuide" aria-label="取消任务定位">${ic('close')}</button>`:''}${cur.schematic?'<span>坐标示意图 · 无建筑底图</span>':''}</div>
+ <div id="readout"></div>${fs.length>1?'<div id="floors">'+ic('layers',17)+selector('floor',fs.map((f,i)=>[i,i===0?'总览 · '+f.name:f.name]),floor)+'</div>':''}
+ <div id="pop"></div></section></div>`;
+ st=$('#stage');filters();mapEvents();fit();if(w<600&&fitH<h*.55)scaleAt(Math.min(1.85,h*.52/fitH));if(guide?.marks?.length)focusPin(guide.marks[0],false);
+ $('#loc').oninput=ev=>{locSearch=ev.target.value;filters();paint()};
+ if($('#floor'))$('#floor').onchange=ev=>{floor=Number(ev.target.value);$('#base').src=fs[floor].image;chosen=null;filters();paint()};
+}
+const saveId=m=>mapid+'/'+(m.id||[m.type,m.x,m.y].join('_'));
+function filters(){
+ const q=lower(locSearch),ms=cur.markers,only=mapFav||q||listOpen;
+ $('#filters').innerHTML=`<div class="layerTitle"><b>地图图层</b><button data-act="toggle">${Object.values(visible).every(Boolean)?'全部隐藏':'全部显示'}</button></div>`+Object.keys(visible).map(k=>`<button class="layer ${visible[k]?'on':''}" data-layer="${k}" aria-pressed="${visible[k]}" style="--ink:${tags[k][1]}"><i>${ic(k,17)}</i>${tags[k][0]} <small>${ms.filter(m=>m.type===k).length}</small><span class="switch"></span></button>`).join('')+`<button data-act="fav" class="layer fav ${mapFav?'on':''}"><i>${ic('star')}</i>只看收藏 <small>${ms.filter(m=>has(stars,saveId(m))).length}</small><span class="switch"></span></button>`;
+ const hits=ms.filter(m=>(!mapFav||has(stars,saveId(m)))&&(!q||matches(m,q)));
+ $('#matches').innerHTML=only?`<div class="layerTitle"><b>${hits.length} 个点位</b><button data-act="clearFind">清除</button></div>`+hits.map(m=>`<button data-target="${activeMarkers.indexOf(m)}" style="color:${tags[m.type][1]}">${ic(m.type,15)} <span>${e(m.name)}${m.floor!=null?' · '+e(cur.floors[m.floor]?.name):''}</span></button>`).join(''):'<button class="listbtn" data-act="list">'+ic('layers',16)+' 浏览全部 '+ms.length+' 个点位</button>';
+ $('#side').classList.toggle('searching',!!only);
+}
+function matches(m,q){return lower([m.name,m.nameEn,m.detail,tags[m.type][0]].join(' ')).includes(q)}
+function fit(){
+ if(!st||!st.isConnected)return;
+ w=st.clientWidth;h=st.clientHeight;
+ scale0=Math.min((w-44)/cur.width,(h-65)/cur.height);
+ fitW=cur.width*scale0;fitH=cur.height*scale0;
+ zoom=1;dx=0;dy=0;chosen=null;paint();
+}
+function scaleAt(z,x=w/2,y=h/2){
+ const nz=Math.max(.6,Math.min(36,z));
+ dx=(dx-x+w/2)*nz/zoom+x-w/2;dy=(dy-y+h/2)*nz/zoom+y-h/2;zoom=nz;queuePaint()
+}
+function queuePaint(){if(pending)return;pending=true;requestAnimationFrame(()=>{pending=false;if(st?.isConnected)paint()})}
+function focusPin(m,popup=true){
+ if(!m)return;
+ if(m.floor!=null&&cur.floors?.[m.floor]&&$('#floor')){floor=m.floor;$('#floor').value=floor;$('#base').src=cur.floors[floor].image}
+ zoom=Math.max(zoom,2.4);dx=-(m.x/100-.5)*fitW*zoom;dy=-(m.y/100-.5)*fitH*zoom;chosen=popup?m:null;$('#mapview').classList.remove('drawer');paint()
+}
+
+function paint(){
+ const ww=fitW*zoom,hh=fitH*zoom,bx=ww*.5+w*.32,by=hh*.5+h*.32;
+ dx=Math.max(-bx,Math.min(dx,bx));dy=Math.max(-by,Math.min(dy,by));
+ const left=(w-ww)/2+dx,top=(h-hh)/2+dy;
+ Object.assign($('#scene').style,{width:ww+'px',height:hh+'px',left:left+'px',top:top+'px'});
+ const order=['tasks','boss','landmark','extract','key','loot'],q=lower(locSearch),grid=[],candidates=[];
+ for(let i=0;i<activeMarkers.length;i++){
+  const m=activeMarkers[i],x=left+m.x*ww/100,y=top+m.y*hh/100;
+  if(x<0||y<0||x>w||y>h||!tags[m.type])continue;
+  const fav=has(stars,saveId(m)),prio=m===chosen?-5:fav?-1:order.indexOf(m.type);
+  if(m!==chosen&&m.type!=='tasks'){
+    if(q&&!matches(m,q)||mapFav&&!fav||!q&&!mapFav&&!visible[m.type])continue;
+    if(floor!==0&&m.floor!=null&&m.floor!==floor)continue;
+  }
+  candidates.push({m,x,y,prio,i,fav})
+ }
+ let html='';const rest=[];candidates.sort((a,b)=>a.prio-b.prio);
+
+ for(const p of candidates){
+   let {m,x,y,i,fav}=p,land=m.type==='landmark',txt=e(m.name),width=land?Math.min(165,m.name.length*14+13):29,height=land?23:29;
+   const hit=(x,y)=>grid.some(g=>Math.abs(g.x-x)<(width+g.w)/2+2&&Math.abs(g.y-y)<(height+g.h)/2+2);
+   if(hit(x,y)){
+    if(land&&!hit(x,y-26)&&y>30){y-=26}
+    else if(land&&!hit(x,y+26)&&y<h-30){y+=26}
+    else{rest.push(p);continue}
+   }
+   grid.push({x,y,w:width,h:height});
+   html+=`<button class="pin ${m.type} ${m===chosen?'selected':''} ${fav?'saved':''}" data-pin="${i}" style="left:${x}px;top:${y}px;--ink:${tags[m.type][1]}" title="${txt}" aria-label="${txt}">${land?txt:ic(m.type,17)}</button>`;
+ }
+ for(const p of rest){
+   if(grid.some(g=>Math.abs(g.x-p.x)<g.w/2+5&&Math.abs(g.y-p.y)<g.h/2+5))continue;
+   grid.push({x:p.x,y:p.y,w:8,h:8});html+=`<button class="pin dot" style="left:${p.x}px;top:${p.y}px;--ink:${tags[p.m.type][1]}" data-pin="${p.i}" title="${e(p.m.name)}" aria-label="${e(p.m.name)}"></button>`
+ }
+ $('#markers').innerHTML=html;
+ $('#readout').innerHTML=`<b>${Math.round(zoom*100)}%</b> <span>${rest.length?'放大查看密集点位':'拖动平移 · 滚轮缩放'}</span>`;
+ popup(left,top,ww,hh)
+}
+function popup(left,top,ww,hh){
+ const pop=$('#pop');pop.hidden=!chosen;if(!chosen)return;
+ const m=chosen,t=tags[m.type];
+ pop.innerHTML=`<button class="icon x" data-act="unselect" aria-label="关闭详情">${ic('close')}</button>
+ <div class="row" style="color:${t[1]}">${ic(m.type)} ${t[0]} ${e(cur.floors?.[m.floor]?.name)}</div>
+ <h3>${e(m.name)}</h3>${m.nameEn&&m.nameEn!==m.name?'<small>'+e(m.nameEn)+'</small>':''}<p>${e(m.detail)}</p>
+ ${m.type==='tasks'?'<button class="textbutton" data-act="backTask">查看任务</button>':`<button class="textbutton" data-act="savePin">${ic('star',15)} ${has(stars,saveId(m))?'取消收藏':'收藏点位'}</button>`}
+ ${m.itemIds?.length?'<button class="textbutton" data-act="value">查看物价</button>':''}`;
+ const mx=left+m.x*ww/100,my=top+m.y*hh/100;
+ pop.style.left=Math.max(8,Math.min(w-pop.offsetWidth-10,mx+(mx>w*.55?-pop.offsetWidth-22:22)))+'px';
+ pop.style.top=Math.max(8,Math.min(h-pop.offsetHeight-10,my-40))+'px';
+}
+function chooser(){
+ modal('<h2>选择地图</h2><div class="mapgrid">'+maps.map(m=>`<button class="thumb ${m.id===mapid?'picked':''}" data-map="${e(m.id)}"><img src="${e(m.image)}" alt=""><b>${e(m.name)}</b><small>${m.schematic?'坐标示意图':e(m.nameEn)}</small></button>`).join('')+'</div>','wide')
+}
+function mapEvents(){
+ let last={},moving=false,prevDist=0;
+ st.addEventListener('wheel',ev=>{if(ev.target.closest('#pop'))return;ev.preventDefault();const r=st.getBoundingClientRect();scaleAt(zoom*Math.exp(-Math.sign(ev.deltaY)*.22),ev.clientX-r.x,ev.clientY-r.y)},{passive:false});
+ st.onpointerdown=ev=>{if(ev.target.closest('button,#pop,#floors')||ev.button>0)return;st.setPointerCapture(ev.pointerId);last[ev.pointerId]=ev;moving=false};
+ st.onpointermove=ev=>{let old=last[ev.pointerId];if(!old)return;last[ev.pointerId]=ev;
+ let v=Object.values(last),a=v[0],b=v[1];moving=true;
+ if(b){let d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),r=st.getBoundingClientRect();if(prevDist)scaleAt(zoom*d/prevDist,(a.clientX+b.clientX)/2-r.x,(a.clientY+b.clientY)/2-r.y);prevDist=d}
+ else{dx+=ev.clientX-old.clientX;dy+=ev.clientY-old.clientY;queuePaint()}};
+ st.onpointerup=st.onpointercancel=ev=>{if(!last[ev.pointerId])return;delete last[ev.pointerId];prevDist=0;if(!moving){chosen=null;$('#mapview').classList.remove('drawer');paint()}};
+ st.onkeydown=ev=>{if(ev.target!==st)return;if(ev.key==='+')scaleAt(zoom*1.35);if(ev.key==='-')scaleAt(zoom/1.35);if(ev.key==='Escape')fit()};
+}
+let group='story',query='',region='',trader='',statusFilter='';
+function tasksPage(){
+ const traders=[...new Set(trade.map(t=>t.trader))];
+ el.innerHTML=`<div class="tasksview"><aside id="catalog">
+ ${segment({story:'主线剧情',trade:'商人任务'},group,'group')}
+ ${search('seek','任务名、商人、物品或目标',query)}
+ <div class="row opts">${selector('region',[['','所有地图'],...atlas.map(m=>[m.id,m.name])],region)}
+ ${group==='trade'?selector('trader',[['','所有商人'],...traders.map(x=>[x,x])],trader):''}
+ ${selector('progress',[['','全部进度'],['open','未完成'],['done','已完成'],['star','收藏']],statusFilter)}</div><div id="tasklist"></div></aside>
+ <article id="detail"></article></div>`;
+ $('#seek').oninput=ev=>{query=ev.target.value;tasklist(true)};
+ $('#region').onchange=ev=>{region=ev.target.value;tasklist(true)};
+ if($('#trader'))$('#trader').onchange=ev=>{trader=ev.target.value;tasklist(true)};
+ $('#progress').onchange=ev=>{statusFilter=ev.target.value;tasklist(true)};
+ tasklist();if(guide&&selected===guide.t.id) $('.tasksview').classList.add('reading');$('#tasklist .current')?.scrollIntoView({block:'nearest'})
+}
+function tasklist(reset=false){
+ const q=lower(query);
+ const list=(group==='story'?story:trade).filter(t=>
+ (!trader||group==='story'||t.trader===trader)&&(!region||t.mapIds.some(a=>byId(a)?.base===region))&&
+ (!statusFilter||(statusFilter==='star'?has(stars,t.id):has(done,t.id)===(statusFilter==='done')))&&
+ (!q||t.search.includes(q)));
+ if(reset||!list.some(t=>t.id===selected))selected=list[0]?.id;
+ const l=$('#tasklist'),prev=l.scrollTop;
+ l.innerHTML=`<div class="eyebrow">${list.length} 项 · ${mode==='pvp'?'PvP':'PvE'} 进度</div>`+list.map(t=>`<button data-task="${t.id}" class="taskrow ${t.id===selected?'current':''}">
+ <span class="badge">${has(done,t.id)?ic('check'):t.story?ic('book'):t.level?'Lv.'+t.level:ic('tasks')}</span>
+ <span>${e(t.name)} ${has(stars,t.id)?'★':''}<small>${e(t.story?t.en:t.trader+' · '+(mn(t.mapIds[0])||'不限地点'))}</small></span></button>`).join('');
+ l.scrollTop=reset?0:prev;
+ detail(list.find(t=>t.id===selected))
+}
+function locButtons(o,i){
+ let ids=[...new Set(o.points.map(p=>p.map))].filter(byId);
+ if(!ids.length)ids=o.mapIds.filter(byId);
+ return ids.map(k=>{const count=o.points.filter(p=>p.map===k).length;return `<button class="loc" data-locate="${i}" data-mid="${k}">${ic(count?'fit':'map',14)}${e(mn(k))} · ${count?count+' 处':'仅地图'}</button>`}).join('')
+}
+function itemB(a){return `<button class="loc" data-item="${e(a.id)}">${ic('market',14)}${e(a.name)}</button>`}
+function detail(t){
+ const panel=$('#detail');if(!t){panel.innerHTML='<div class="empty">没有匹配的任务，试试其他关键词或条件。</div>';return}
+ const status={complete:'已完成',failed:'失败',active:'进行中',started:'已接受',availableForFinish:'可提交'};
+ panel.innerHTML=`<div class="article">
+ <button data-act="browse" class="mobile textbutton">切换任务</button>
+ <div class="eyebrow">${e(t.trader)}　${t.story?'故事章节':(t.level?'等级 '+t.level+'　':'')+(t.xp?t.xp.toLocaleString()+' XP':'')+(t.kappa?'　Kappa':'')+(t.faction&&t.faction!=='Any'?'　'+e(t.faction):'')}</div>
+ <div class="titlebar"><h1>${e(t.name)}</h1><button class="icon ${has(stars,t.id)?'marked':''}" data-act="starTask" aria-label="收藏任务">${ic('star',21)}</button><button class="primary" data-act="finish">${has(done,t.id)?'已完成 · 撤销':'标记完成'}</button></div>
+ <span class="muted">${e(t.en)}</span>
+ <div class="brief">${(t.guide||[]).map(g=>'<p>'+e(g)+'</p>').join('')}${t.story?'<small>含剧情剧透。按当前分支选择目标，清单顺序不代表强制顺序。'+(t.wip?'本章资料仍在补充。':'')+'</small>':''}</div>
+ ${t.requires?.length||t.conditions?.length?'<h3>解锁条件</h3>'+t.requires.map(a=>`<button class="loc" data-jump="${a.id}">${e(a.name)} · ${a.status.map(k=>e(status[k]||k)).join(' / ')}</button>`).join('')+(t.conditions||[]).map(c=>`<p>${e(c)}</p>`).join(''):''}
+ ${(t.fail||[]).map(c=>`<p class="warn">${e(c)}</p>`).join('')}
+ ${t.keys?.length?'<h3>相关钥匙</h3>'+t.keys.map(itemB).join(''):''}
+ <h3>任务目标</h3>
+ ${t.objectives.map((o,i)=>o.type==='section'?`<h3 class="branch">${e(o.text)}</h3>`:
+ `<div class="objective"><input type="checkbox" aria-label="勾选目标" data-step="${i}" ${has(done,t.id+'/'+i)?'checked':''}><div>
+ <b>${o.optional?'<em>可选</em> ':''}${e(o.text)}${o.count>1?' × '+o.count:''}</b>
+ ${o.fir?'<small>需在战局中找到</small>':''}
+ <div>${locButtons(o,i)}${(o.items||[]).slice(0,5).map(itemB).join('')}</div></div></div>`).join('')}
+ ${t.mapIds?.length&&!t.objectives.some(o=>o.mapIds.length)?'<h3>相关地图</h3>'+t.mapIds.map(k=>`<button class="loc" data-map="${e(k)}">${e(mn(k))}</button>`).join(''):''}
+ ${t.rewards?.length?'<h3>物品奖励</h3>'+t.rewards.map(a=>`<span class="tag">${e(a.name)} × ${a.count}</span>`).join(''):''}
+ <p class="footnote">标记表示搜索区域中心或可能出现的位置。无固定目标时请按游戏日志行动。${link(t.wiki,'查看 Wiki 图文攻略')}</p></div>`;
+ panel.scrollTop=0;if(guide&&guide.t.id===t.id){requestAnimationFrame(()=>panel.querySelector('[data-step="'+guide.step+'"]')?.closest('.objective')?.scrollIntoView({block:'center'}))}
+}
+function locate(t,i,map){
+ const [a,b,c,d,j,f]=byId(map).transform,o=t.objectives[i];
+ const marks=o.points.filter(p=>p.map===map).map((p,n)=>({type:'tasks',id:'task'+n,name:o.text,detail:(p.kind==='zone'?'任务区域中心，需在附近搜索。':'候选位置，请逐一核对。')+(p.y!=null?' 游戏高度 Y = '+p.y:''),x:a*p.x+b*p.z+c,y:d*p.x+j*p.z+f})).filter(m=>m.x>=0&&m.x<=100&&m.y>=0&&m.y<=100);
+ guide={t,marks,step:i};chooseMap(map,true);toast(marks.length?`已标记 ${marks.length} 处参考位置`:'本项仅有地图范围，没有可靠点位')
+}
+function chooseMap(id,keep=false){if(!byId(id))return;mapid=id;save('map',id);if(!keep)guide=null;locSearch='';mapFav=false;listOpen=false;floor=0;go('map')}
+let mq='',sort='avg',cat='',favorites=false,subset=null,currentPage=1;const M={pve:'PvE',pvp:'PvP'};
+function money(n){return n>0?Math.round(n).toLocaleString('zh-CN')+' ₽':'—'}
+function priceOf(v){return v?.noFlea?'禁售':money(v?.last)}
+function picture(x){return `<span class="pic">${ic('box',22)}${x.icon?`<img alt="" src="${e(x.icon)}" referrerpolicy="no-referrer" loading="lazy">`:''}</span>`}
+function market(){
+ const cats=[...new Set(prices.items.map(r=>r.category))].sort((a,b)=>a.localeCompare(b,'zh'));
+ const recent=fmt(prices.updated[mode]);
+ el.innerHTML=`<section class="market"><div class="marketTop"><div class="titlebar"><h1>物品行情</h1><small>${M[mode]} · 最近扫描 ${recent}</small><button class="primary" data-act="sync">更新跳蚤价</button></div>
+ <div class="row filters">${search('itemSearch','输入物品中英文或简称',mq)}${selector('cat',[['','全部分类'],...cats.map(k=>[k,k])],cat)}${selector('sort',[['avg','24h 均价优先'],['last','最新低价优先'],['slot','每格价值优先'],['trader','商人回收优先']],sort)}<button data-act="favItems" class="icon ${favorites?'marked':''}" aria-label="只看收藏" title="只看收藏">${ic('star',20)}</button></div>
+ <div id="explanation"></div></div><div class="tablewrap"><table><thead><tr><th>物品名称</th><th class="${mode==='pvp'?'focus':''}">PvP 低价</th><th class="${mode==='pve'?'focus':''}">PvE 低价</th><th>${M[mode]} 24h 均价</th><th>商人回收</th><th>单件每格</th><th></th></tr></thead><tbody></tbody></table><div id="pager"></div></div></section>`;
+ $('#itemSearch').oninput=ev=>{mq=ev.target.value;subset=null;marketList()};
+ $('#cat').onchange=ev=>{cat=ev.target.value;marketList()};
+ $('#sort').onchange=ev=>{sort=ev.target.value;marketList()};
+ marketList();
+}
+function unit(x){return Math.max(x[mode]?.last||0,x[mode]?.trader||0)/(x.slots||1)}
+function marketList(n=1){
+ const query=lower(mq),limit=50,rank=x=>sort==='slot'?unit(x):x[mode]?.[sort]||0;
+ const rows=prices.items.filter(x=>(!subset||subset.includes(x.id))&&(!cat||x.category===cat)&&(!query||x.search.includes(query))&&(!favorites||has(stars,x.id))).sort((a,b)=>rank(b)-rank(a));
+ const end=Math.max(1,Math.ceil(rows.length/limit));n=Math.min(n,end);currentPage=n;
+ $('#explanation').innerHTML=`${subset?'<button class="textbutton" data-act="allItems">清除点位筛选</button>':''} ${rows.length.toLocaleString()} 件 · 低价为最近扫描的最低卢布挂单，未扣手续费。${Date.now()-Date.parse(prices.updated[mode])>86400000?'快照已超过一天，建议更新。':''}`;
+ $('tbody').innerHTML=rows.slice((n-1)*limit,n*limit).map(x=>`<tr data-item="${x.id}"><td><button class="itemname" data-item="${x.id}">${picture(x)}<span>${e(x.name)}<small>${e(x.shortEn)} · ${x.slots} 格</small></span></button></td>${['pvp','pve'].map(k=>`<td class="${mode===k?'focus':''}">${priceOf(x[k])}</td>`).join('')}<td>${money(x[mode]?.avg)}</td><td>${money(x[mode]?.trader)}</td><td>${money(unit(x))}</td><td><button class="icon ${has(stars,x.id)?'marked':''}" data-favitem="${x.id}" title="收藏物品" aria-label="收藏物品">${ic('star')}</button></td></tr>`).join('');
+ $('#pager').innerHTML=rows.length?`<button class="loc" data-num="${n-1}" ${n===1?'disabled':''}>上页</button> 第 ${n} / ${end} 页 <button class="loc" data-num="${n+1}" ${n===end?'disabled':''}>下页</button>`:'没有匹配的物品，试试更短的名称。';
+ $('.tablewrap').scrollTop=0
+}
+function itemInfo(id){
+ const x=prices.items.find(a=>a.id===id);if(!x)return toast('该任务物品没有市场资料');
+ modal(`<div class="row">${picture(x)}<div><h3>${e(x.name)}</h3><small>${e(x.en)}</small></div></div><p>${e(x.category)} · 占 ${x.slots} 格 · 堆叠上限 ${x.stack}</p>
+ <div class="compare">${['pvp','pve'].map(k=>{const v=x[k];return `<section><b>${M[k]}</b><h2>${priceOf(v)}</h2>
+ <small>${v?.noFlea?'不可上架':'最近最低 · '+fmt(v?.updated)}</small><p>24h 均价　${money(v?.avg)}</p><p>商人回收　${money(v?.trader)}</p><small>${e(v?.traderName)} ${v?.level?'· 跳蚤 Lv.'+v.level:''}</small></section>`}).join('')}</div><p>每格价值取当前模式下商人价与跳蚤低价中的较高值，除以单件格数。耐久、税费和解锁状态会影响实际收入。</p><button data-favitem="${x.id}" class="primary">${has(stars,id)?'取消收藏':'收藏物品'}</button>`);
+}
+async function sync(btn){
+ btn.disabled=true;btn.textContent='正在更新…';
+ const done=await Promise.all(['pvp','pve'].map(async k=>{
+ try{
+ const url=`https://json.tarkov.dev/${k==='pvp'?'regular':'pve'}/prices`,res=await fetch(url,{signal:AbortSignal.timeout(15000)}),raw=(await res.json()).data.prices;
+ if(!res.ok||Object.keys(raw).length<300)throw Error();
+ let updated=0;
+ for(const x of prices.items){
+  const a=raw[x.id]?.RUB,v=x[k];
+  if(!v||v.noFlea||!(a?.lastLowPrice>0)||!(Date.parse(a.lastScan)>=(Date.parse(v.updated)||0))) continue;
+  v.last=+a.lastLowPrice;v.avg=a.avg24hPrice>0?+a.avg24hPrice:null;v.updated=a.lastScan;updated++;
+  if(Date.parse(v.updated)>Date.parse(prices.updated[k]))prices.updated[k]=v.updated
+ }
+ return updated>0
+ }catch{return false}
+ }));
+ if(page==='market')market();
+ toast(done.every(Boolean)?'已核对 PvP 与 PvE 跳蚤报价':done.some(Boolean)?'仅更新了 '+M[done[0]?'pvp':'pve']+'，另一模式沿用快照':'暂未获得更新的报价，保留本地快照')
+}
+function help(){
+ modal(`<h2>撤离手册</h2><p>为《逃离塔科夫》新手准备的非官方局外工具，不连接游戏。右上角切换 PvP / PvE，任务进度与收藏按模式分别保存在本浏览器。</p>
+ <h3>先找出口，再找物资</h3><p>点击地图名切换地区。拖动平移，滚轮或双指缩放。地面总览叠加各层标记，楼层选择会收窄范围。密集点会合并显示，搜索并点选结果可单独定位。连续按两次 O 查看本局可用出口。</p>
+ <p>Boss 和物资只表示可能出现的区域。地图与商人任务取自常规模式，可能与赛季或 PvE 规则有差别。迷宫、破冰船、终点线是点位示意图，实验室坐标近似。${e(cur?.note)}</p>
+ <h3>任务和价格</h3><p>主线按章节查阅，商人任务可按地图筛选。“仅地图”表示没有精确坐标。部分章节、前置条件或新版本内容尚未补齐。行情采用两个模式的独立快照，点击物品查看报价时间。“—”表示没有有效数据。</p>
+ <h3>资料与授权</h3><p>${link('https://tarkov.dev/api','Tarkov.dev 数据')} · ${link('https://github.com/szepiz/tarkov-quest-data','szepiz 剧情坐标（CC0）')} · ${link('https://github.com/tarkovtracker-org/tarkov-data-overlay','剧情结构参考')}。主线资料据 2026 年 8 月社区记录整理，中文章节名为导览译名。</p>
+ <p>${link('https://github.com/the-hideout/tarkov-dev-svg-maps','地图 © Shebuka 与项目贡献者')} · ${link('https://creativecommons.org/licenses/by-nc-sa/4.0/','CC BY-NC-SA 4.0')}。分层、调色及中文标记改编，限非商业使用。<a class="link" href="maps/SOURCES.md" target="_blank">完整来源与限制</a>。游戏及商标权利归 Battlestate Games 所有。</p>`)
+}
+async function data(name){
+ if(name==='tasks'&&!allTasks.length){
+  const [a,b]=await Promise.all([json('data/story.json'),json('data/tasks.json')]);story=a;trade=b.tasks;allTasks=[...story,...trade];
+  allTasks.forEach(t=>t.search=lower([t.name,t.en,t.trader,t.traderEn,...t.objectives.flatMap(o=>[o.text,o.en,...(o.items||[]).map(a=>a.name)])].join(' ')))
+ }
+ if(name==='market'&&!prices){
+  prices=await json('data/items.json');prices.items.forEach(x=>x.search=lower([x.name,x.short,x.en,x.shortEn,x.category].join(' ')))
+ }
+}
+async function render(){
+ const n=++epoch;
+ const path=location.hash.slice(1);page=Object.hasOwn(names,path)?path:'map';
+ for(const k in names)$('#nav-'+k).classList.toggle('active',k===page);
+ $$('[data-mode]').forEach(b=>b.classList.toggle('active',mode===b.dataset.mode));
+ try{
+ if(!atlas.length){
+  atlas=await json('maps/maps.json');
+  maps=atlas.flatMap(m=>[{...m,base:m.id},...m.variants.map(v=>({...m,...v,base:m.id}))])
+ }
+ if(page==='tasks'&&!allTasks.length||page==='market'&&!prices)el.innerHTML='<div class="empty">正在读取数据…</div>';
+ await data(page);if(n!==epoch)return;
+ ({map:mapPage,tasks:tasksPage,market})[page]();
+ }catch(err){console.error(err);el.innerHTML='<div class="empty">暂时无法载入资料。请使用 HTTP 服务打开网站。 <button class="loc" data-act="retry">重试</button></div>'}
+}
+async function actions(ev){
+ const b=ev.target.closest('button,[data-item],input[data-step]');if(!b)return;
+ const d=b.dataset,t=allTasks.find(x=>x.id===selected);
+ if(d.mode){mode=d.mode;save('mode',mode);$$('[data-mode]').forEach(b=>b.classList.toggle('active',mode===b.dataset.mode));if(page==='map'&&st){filters();paint()}else if(page==='tasks'&&$('#tasklist'))tasklist();else render();return}
+ if(d.map)return chooseMap(d.map);
+ if(d.layer){visible[d.layer]=!visible[d.layer];save('layers',visible);chosen=null;filters();paint();return}
+ if(d.pin){chosen=activeMarkers[+d.pin];paint();return}
+ if(d.target){focusPin(activeMarkers[+d.target]);return}
+ if(d.group){guide=null;group=d.group;query=region=trader=statusFilter='';selected=null;tasksPage();return}
+ if(d.step){flip('done',done,t.id+'/'+d.step);return}
+ if(d.task||d.jump){
+   const x=allTasks.find(z=>z.id===(d.task||d.jump));if(!x)return toast('当前资料未收录这个前置任务');
+   selected=x.id;if(d.jump){group=x.story?'story':'trade';query=region=trader=statusFilter='';tasksPage()}else tasklist();
+   $('.tasksview').classList.add('reading');return
+ }
+ if(d.locate)return locate(t,+d.locate,d.mid);
+ if(d.num)return marketList(+d.num);
+ if(d.item){try{await data('market');itemInfo(d.item)}catch{toast('物品数据未载入')}return}
+ if(d.favitem){
+  flip('stars',stars,d.favitem);
+  if(dlg.open){dlg.close();itemInfo(d.favitem)}
+  if(page==='market'){const y=$('.tablewrap').scrollTop;marketList(currentPage);$('.tablewrap').scrollTop=y}
+  return
+ }
+ const act={
+ retry:render,atlasinfo:help,close:()=>dlg.close(),choose:chooser,unselect:()=>{chosen=null;paint()},
+ in:()=>scaleAt(zoom*1.4),out:()=>scaleAt(zoom/1.4),fit,expand:()=>{$('#mapview').classList.toggle('big');fit()},
+ layers:()=>$('#mapview').classList.toggle('drawer'),
+ toggle:()=>{let v=!Object.values(visible).every(Boolean);for(const k in visible)visible[k]=v;save('layers',visible);chosen=null;filters();paint()},
+ savePin:()=>{flip('stars',stars,saveId(chosen));filters();paint()},
+ fav:()=>{mapFav=!mapFav;chosen=null;filters();paint()},list:()=>{listOpen=true;filters()},clearFind:()=>{listOpen=false;mapFav=false;locSearch=$('#loc').value='';filters();paint()},
+ backTask:()=>{selected=guide.t.id;go('tasks')},cancelGuide:()=>{guide=null;mapPage()},
+ value:()=>{subset=chosen.itemIds;cat=mq='';favorites=false;go('market')},
+ allItems:()=>{subset=null;market()},favItems:()=>{favorites=!favorites;market()},sync:()=>sync(b),
+ browse:()=>$('.tasksview').classList.remove('reading'),
+ starTask:()=>{flip('stars',stars,t.id);tasklist()},finish:()=>{flip('done',done,t.id);tasklist()}
+ };if(Object.hasOwn(act,d.act))act[d.act]()
+}
+$('#help').onclick=help;
+dlg.addEventListener('click',ev=>{if(ev.target===dlg){const r=dlg.getBoundingClientRect();if(ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom)dlg.close()}});
+document.addEventListener('error',ev=>{if(ev.target.matches?.('.pic img')) ev.target.remove()},true);
+document.addEventListener('click',actions);
+window.addEventListener('resize',fit);
+window.addEventListener('hashchange',render);
+render();
+

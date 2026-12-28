@@ -1,0 +1,8 @@
+#!/bin/sh
+# Local, CI and remote workspace checks. No network access is needed.
+set -eu
+cd "$(dirname "$0")/.."
+python3 tools/verify.py
+node --check public/app.js
+python3 tools/smoke.py
+

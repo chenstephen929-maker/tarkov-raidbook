@@ -1,0 +1,14 @@
+{
+  "name": "Raidbook · 塔科夫助手",
+  "image": "mcr.microsoft.com/devcontainers/universal:2",
+  "forwardPorts": [
+    8744
+  ],
+  "portsAttributes": {
+    "8744": {
+      "label": "Raidbook",
+      "onAutoForward": "notify"
+    }
+  },
+  "postCreateCommand": "sh tools/check.sh"
+}
