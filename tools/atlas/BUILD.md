@@ -37,6 +37,21 @@ python3 tools/atlas/build.py
 
 检查新旧快照差异与来源日期，确认无误后将完整产物同步到 `public/maps/`，重新执行校验与便携版打包。目录的 `transform` 为 `[a,b,c,d,e,f]`，横向百分比为 `a*x+b*z+c`，纵向百分比为 `d*x+e*z+f`。世界坐标的 `y` 表示高度。点位的 `floor` 是从 0 开始的楼层下标或空值，界面中第 0 层用作总览。
 
+## 重建立体视图
+
+仓库已包含 `public/maps/relief/` 下的 14 份静态数据。每份对应一个场景，变体复用几何数据，点位和任务仍按地图 ID 分开。只调整点位不需要重建几何。替换 SVG 后先运行 `pack.py` 更新目录版本，再在项目根目录用独立 Python 环境运行以下命令。
+
+```sh
+python3 -m pip install shapely==2.1.2 svgelements==1.9.6
+python3 tools/atlas/relief.py
+sh tools/check.sh
+python3 tools/standalone.py
+```
+
+导出器读取最终发布的 SVG，解析可见分组，裁切到画布，保留内环并对顶面作约束三角剖分。每层记录源图的内容版本。每个轮廓依次保存顶点、边界环索引和三角形索引。顶点按横、纵坐标交替排列，以 SVG 单位的百分之一保存。示意图只保存网格边长、位置和源图透明度。校验会检查版本、楼层顺序、顶点边界及索引。
+
+网页端的 `relief.js` 只在使用 3D 时加载。正交投影和标记使用相同的旋转角、倾角、比例和偏移。高度来自图形类别与轮廓尺寸，只用于显示。原有坐标变换和楼层判定保持不变。完整来源见 [地图署名与授权](../../public/maps/SOURCES.md)。
+
 ## 可选浏览器回归
 
 生成 `build/Raidbook.html` 后，一处终端运行 `sh tools/preview.sh`，另一处执行下列命令。已有 Chrome 时可设置环境变量 `RAIDBOOK_BROWSER=chrome` 并跳过下载 Chromium。可用 `RAIDBOOK_URL` 指定带末尾斜杠的本机子路径。
@@ -45,6 +60,8 @@ python3 tools/atlas/build.py
 npm install --prefix tools --no-save --no-package-lock sharp@0.35.5 playwright@1.62.1
 node tools/node_modules/playwright/cli.js install chromium
 node tools/test_maps.cjs
+node tools/test_tracking.cjs
+node tools/test_relief.cjs
 ```
 
-浏览器测试覆盖首次请求、滚动选图、预览缺失、延迟响应、失败重试、变体、鼠标和双指触控、收藏、任务单步定位，以及断网打开便携版并遍历地图和楼层。常规检查无需安装浏览器或 npm 包。限速对照与测量方法见 [地图优化验收](ACCEPTANCE.md)。
+浏览器测试覆盖首次请求、滚动选图、预览缺失、延迟响应、失败重试、变体、鼠标和双指触控、收藏、任务定位，以及断网打开便携版并遍历地图和楼层。3D 回归需浏览器支持 WebGL 2，会检查帧缓冲输出、视角切换、任务联动和加载失败时的 2D 回退。常规检查无需安装浏览器或 npm 包。前期 2D 限速测量见 [地图优化验收](ACCEPTANCE.md)。

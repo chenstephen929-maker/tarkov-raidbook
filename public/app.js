@@ -1,6 +1,9 @@
 'use strict';
 const $=q=>document.querySelector(q), $$=q=>[...document.querySelectorAll(q)];
 const paths={
+ turnLeft:"M3 4v6h6M3.5 10A9 9 0 1 1 5 18",
+ turnRight:"M21 4v6h-6m5.5 0A9 9 0 1 0 19 18",
+ angle:"M3 19h18M3 19 18 4M12 10a13 13 0 0 1 4 9",
  map:"M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2z M9 3v16m6-14v16",
  tasks:"M8 5H5v16h14V5h-3M9 3h6v4H9z M8 13l3 3 5-5",
  market:"m3 4 10 0 8 8-9 9-9-9z M8 8h.01 M8 7a1 1 0 1 0 .01 0",
@@ -104,9 +107,100 @@ $('#nav').innerHTML=Object.entries(names).map(([k,n])=>'<a href="#'+k+'" id="nav
 
 let cur,normalMarkers=[],locSearch='',mapFav=false,listOpen=false,chosen=null,fitW,fitH,w,h,scale0,st,pending=false;
 let layerEpoch=0,mapReady=false,popupMarker=null,popupSaved=false;
+let want3D=read('mapView','2d')==='3d',relief=null,elevation=null,viewEpoch=0;
+let bearing=0,tilt=0,axes=[1,0,1,0],viewScale=1;
+const initialBearing=-18,initialTilt=43;
+let savedOrbit=null,pendingFocus=null;
+
+// 正交相机以地图中心为原点。普通点、任务标记、搜索定位与 WebGL 使用同一套投影。
+function mapOffset(m,magnification=zoom){
+ const [c,s,ct,sinTilt]=axes,k=magnification*viewScale;
+ const x=(m.x/100-.5)*fitW,y=(m.y/100-.5)*fitH;
+ return {x:(x*c-y*s)*k,y:((x*s+y*c)*ct-(elevation?.(m)||0)*scale0*sinTilt)*k}
+}
+function screenPoint(m){
+ const p=mapOffset(m);
+ return {x:w/2+dx+p.x,y:h/2+dy+p.y}
+}
+function setCamera(angle,pitch){
+ // 逆投影屏幕中心，避免放大后旋转、切换视图时跳回地图中心。
+ const [c,s,ct]=axes,x=(dx*c+dy*s/ct)/viewScale,y=(-dx*s+dy*c/ct)/viewScale;
+ bearing=(angle%360+540)%360-180;tilt=pitch;
+ const a=bearing*Math.PI/180,b=tilt*Math.PI/180;
+ const ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b);
+ axes=[ca,sa,cb,Math.sin(b)];
+ viewScale=1;
+ if(elevation){
+  const a0=Math.abs(initialBearing)*Math.PI/180,c0=Math.cos(a0),s0=Math.sin(a0);
+  viewScale=Math.min((w-44)/(fitW*c0+fitH*s0),Math.max(80,h-126)/((fitH*c0+fitW*s0)*Math.cos(initialTilt*Math.PI/180)));
+  $('#bearing').textContent=Math.round(bearing)+'°';
+  $('#angle').textContent=tilt.toFixed(0)+'°'
+ }
+ dx=(x*ca-y*sa)*viewScale;dy=(x*sa+y*ca)*cb*viewScale
+}
+function orbit(angle,pitch=tilt){
+ if(!elevation)return;
+ setCamera(angle,Math.max(12,Math.min(72,pitch)));queuePaint()
+}
+function setDepth(sample){
+ if(elevation)savedOrbit=[bearing,tilt];
+ elevation=sample;
+ st.dataset.view=sample?'3d':'2d';
+ $('#relief').hidden=!sample;
+ $('#orbit').hidden=!sample;
+ $('#viewState').hidden=true;
+ if(cur.schematic)$('#densityNote').textContent=sample?'高度表示点位密度 · 无建筑底图':'坐标示意图 · 无建筑底图';
+ setCamera(...(sample?(savedOrbit||[initialBearing,initialTilt]):[0,0]));
+ if(sample&&pendingFocus){
+  const focus=pendingFocus;pendingFocus=null;focus()
+ }
+ for(const button of $$('#projection [data-view]'))button.setAttribute('aria-pressed',button.dataset.view===st.dataset.view)
+}
+function fallback(){
+ viewEpoch++;pendingFocus=null;
+ want3D=false;save('mapView','2d');
+ relief?.dispose();relief=null;
+ $('#relief').replaceWith($('#relief').cloneNode(false));
+ setDepth(null);paint();
+ toast('3D 暂不可用，已切回 2D。请检查浏览器图形加速或重新加载。')
+}
+function loadRelief(){
+ if(globalThis.raidRelief)return Promise.resolve(globalThis.raidRelief);
+ return cached('relief.js',()=>new Promise((resolve,reject)=>{
+  const script=document.createElement('script');
+  script.src='relief.js';
+  script.onload=()=>globalThis.raidRelief?resolve(globalThis.raidRelief):reject(Error('3D'));
+  script.onerror=()=>{script.remove();reject(Error('3D'))};
+  document.head.append(script)
+ }))
+}
+async function applyView(){
+ const id=++viewEpoch,stage=st;
+ if(!want3D){
+  pendingFocus=null;setDepth(null);paint();return
+ }
+ if(!mapReady||elevation)return;
+ const map=cur,n=floor;
+ $('#viewState').hidden=false;
+ try{
+  const [api,data]=await Promise.all([loadRelief(),json('maps/relief/'+map.base+'.json',
+   d=>d.id===map.base&&d.layers?.length===map.floors.length&&
+    d.layers.every((l,i)=>offline||map.floors[i].image.endsWith('?v='+l.svg)))]);
+  if(id!==viewEpoch||stage!==st)return;
+  const canvas=$('#relief');
+  relief??=api.create(canvas,()=>{if(canvas.isConnected)fallback()});
+  setDepth(relief.load(map,data,n,$('#base')));
+  paint()
+ }catch(err){
+  if(id===viewEpoch&&stage===st){console.warn('3D 地图不可用',err);fallback()}
+ }
+}
 const pinNodes=new Map(),pinOrder=['boss','landmark','extract','key','loot'];
 const tips={customs:'先记住河、桥和红仓库三个地标。过桥前先找好对岸掩体，宿舍区交火频繁，可以绕行。','ground-zero':'沿主干道辨认楼名和路口。先确认能用的撤离点，再进楼找任务物品。',woods:'先找湖边、锯木厂和山脊定位。地图边缘有雷区，留意警告牌。',interchange:'先确认商场内外与楼层。停车场较暗，记住进楼的扶梯和出口。',factory:'先记住所在楼层和铁门编号。地下通道可以绕开部分交火区。'};
 function releaseMap(){
+ viewEpoch++;relief?.dispose();relief=elevation=null;
+ savedOrbit=pendingFocus=null;
+ axes=[1,0,1,0];viewScale=1;
  // 缓存中保留的是图片元素。先断开父节点，避免它连带保留整棵旧地图 DOM。
  st?.querySelector('#base')?.remove();
  globalThis.tracking?.unmount();
@@ -124,11 +218,22 @@ function mapPage(){
  <div id="filters"></div><div id="matches"></div></div>
  <div class="tip"><b>${ic('book',16)} 新手提示</b><p>${e(tips[cur.base]||'每局可用出口不同。按两次 O 确认本局可用撤离点，再检查是否需要钥匙、费用或其他条件。')}</p></div>
  <div class="sidefoot"><button data-act="atlasinfo">${ic('help',16)} 地图说明与来源</button>${link(cur.url,'原图参考')}</div>
- </aside><section id="stage" aria-label="交互地图" tabindex="0">
- <div id="scene"></div><div id="markers"></div><div id="layerState" role="status"></div>
+ </aside><section id="stage" data-view="2d" aria-label="交互地图" tabindex="0">
+ <div id="scene"></div><canvas id="relief" hidden aria-hidden="true"></canvas><div id="markers"></div><div id="layerState" role="status"></div>
+ <div id="projection" role="group" aria-label="地图视角">
+  <button data-view="2d" aria-pressed="true" title="俯视地图">${ic('map',16)}2D</button>
+  <button data-view="3d" aria-pressed="false" title="立体示意图">${ic('box',16)}3D</button>
+  <div id="orbit" hidden>
+   ${label('turnLeft','向左旋转','turnLeft')}
+   <button id="bearing" data-act="north" aria-label="恢复原图朝向" title="恢复原图朝向"></button>
+   ${label('turnRight','向右旋转','turnRight')}
+   <button data-act="tilt" aria-label="调整俯视角" title="调整俯视角">${ic('angle',16)}<span id="angle"></span></button>
+  </div>
+ </div>
+ <div id="viewState" role="status" hidden>正在构建立体地图…</div>
  <div id="tools">${label('expand','切换全屏地图','expand')}<div>${label('plus','放大','in')}${label('minus','缩小','out')}${label('fit','复位','fit')}</div></div>
  <div class="mobiletools"><button data-act="layers">${ic('layers')} ${e(cur.name)} · 图层</button><button data-act="choose">换地图</button></div>
-  <div id="mapnote"><button id="track-toggle" data-act="tracker" aria-expanded="false">${ic('tasks')} 任务追踪 ${ic('down',15)}</button>${cur.schematic?'<span>坐标示意图 · 无建筑底图</span>':''}</div>
+  <div id="mapnote"><button id="track-toggle" data-act="tracker" aria-expanded="false">${ic('tasks')} 任务追踪 ${ic('down',15)}</button>${cur.schematic?'<span id="densityNote">坐标示意图 · 无建筑底图</span>':''}</div>
  <div id="readout"></div>${fs.length>1?'<div id="floors">'+ic('layers',17)+selector('floor',fs.map((f,i)=>[i,i===0?'总览 · '+f.name:f.name]),floor)+'</div>':''}
  <div id="pop"></div></section></div>`;
  st=$('#stage');mapEvents();fit();if(w<600&&fitH<h*.55)scaleAt(Math.min(1.85,h*.52/fitH));
@@ -140,6 +245,8 @@ function mapPage(){
  if(tracked[mode].length&&!allTasks.length)mountTracking()
 }
 async function loadLayer(){
+ viewEpoch++;pendingFocus=null;$('#viewState').hidden=true;
+ if(elevation)setDepth(null);
  const n=++layerEpoch,stage=st,map=cur,layer=map.floors[floor],status=$('#layerState');
  const current=()=>n===layerEpoch&&stage.isConnected&&page==='map'&&map.id===mapid;
  mapReady=false;stage.setAttribute('aria-busy','true');
@@ -166,7 +273,8 @@ async function loadLayer(){
  filters();
  $('#loc').disabled=false;
  mountTracking();
- paint()
+ paint();
+ if(want3D)applyView()
 }
 const saveId=m=>mapid+'/'+(m.id||[m.type,m.x,m.y].join('_'));
 function filters(){
@@ -182,8 +290,9 @@ function fit(keepSelection=false){
  w=st.clientWidth;h=st.clientHeight;
  scale0=Math.min((w-44)/cur.width,(h-65)/cur.height);
  fitW=cur.width*scale0;fitH=cur.height*scale0;
+ if(elevation)setCamera(keepSelection?bearing:initialBearing,keepSelection?tilt:initialTilt);
  if(keepSelection&&chosen){
-  dx=(.5-chosen.x/100)*fitW*zoom;dy=(.5-chosen.y/100)*fitH*zoom
+  const p=mapOffset(chosen);dx=-p.x;dy=-p.y
  }else{zoom=1;dx=0;dy=0;chosen=null}
  paint()
 }
@@ -195,45 +304,61 @@ function queuePaint(){if(pending)return;pending=true;requestAnimationFrame(()=>{
 function focusPin(m,popup=true){
  if(!m)return;
  if(m.floor!=null&&m.floor!==floor&&cur.floors?.[m.floor]&&$('#floor')){floor=m.floor;$('#floor').value=floor;loadLayer()}
- zoom=Math.max(zoom,2.4);dx=-(m.x/100-.5)*fitW*zoom;dy=-(m.y/100-.5)*fitH*zoom;chosen=popup?m:null;$('#mapview').classList.remove('drawer');paint()
+ zoom=Math.max(zoom,2.4);
+ const center=()=>{const p=mapOffset(m);dx=-p.x;dy=-p.y};
+ center();if(want3D&&!elevation)pendingFocus=center;
+ chosen=popup?m:null;$('#mapview').classList.remove('drawer');paint()
 }
 
 function paint(){
  if(!mapReady||!st?.isConnected)return;
- const ww=fitW*zoom,hh=fitH*zoom,bx=ww*.5+w*.32,by=hh*.5+h*.32,onlyTasks=globalThis.tracking?.onlyTasks;
+ const ww=fitW*zoom,hh=fitH*zoom,onlyTasks=globalThis.tracking?.onlyTasks;
+ const [c,s,ct]=axes;
+ const bx=(ww*Math.abs(c)+hh*Math.abs(s))*viewScale*.5+w*.32;
+ const by=(hh*Math.abs(c)+ww*Math.abs(s))*viewScale*ct*.5+h*.32;
  if(onlyTasks)chosen=null;
  dx=Math.max(-bx,Math.min(dx,bx));dy=Math.max(-by,Math.min(dy,by));
  if(chosen){
   // 移动底图而非改写坐标，避免选中的点在缩放时跑出视口。
-  const x=w/2+(chosen.x/100-.5)*ww,y=h/2+(chosen.y/100-.5)*hh;
+  const point=mapOffset(chosen),x=w/2+point.x,y=h/2+point.y;
   const padX=Math.min(w/4,chosen.type==='landmark'?94:82),padY=Math.min(h/3,72);
   dx=Math.max(padX-x,Math.min(dx,w-padX-x));dy=Math.max(padY-y,Math.min(dy,h-padY-y))
  }
  const left=(w-ww)/2+dx,top=(h-hh)/2+dy;
  const layer=$('#markers'),bounds={width:ww+'px',height:hh+'px',transform:`translate(${left}px,${top}px)`};
- Object.assign($('#scene').style,bounds);Object.assign(layer.style,bounds);
+ if(elevation){
+  relief.draw(w,h,w/2+dx,h/2+dy,scale0*zoom*viewScale,axes);
+  Object.assign(layer.style,{width:'100%',height:'100%',transform:'none'})
+ }else{
+  Object.assign($('#scene').style,bounds);Object.assign(layer.style,bounds)
+ }
  const q=lower(locSearch),grid=[],candidates=[];
- const x0=-left*100/ww,x1=(w-left)*100/ww,y0=-top*100/hh,y1=(h-top)*100/hh;
  for(let i=0;!onlyTasks&&i<normalMarkers.length;i++){
   const m=normalMarkers[i];
-  if(m.x<x0||m.x>x1||m.y<y0||m.y>y1||!tags[m.type])continue;
+  if(!tags[m.type])continue;
   const fav=has(stars,saveId(m)),prio=m===chosen?-5:fav?-1:pinOrder.indexOf(m.type);
   if(m!==chosen){
     if(q&&!matches(m,q)||mapFav&&!fav||!q&&!mapFav&&!visible[m.type])continue;
     if(floor!==0&&m.floor!=null&&m.floor!==floor)continue;
   }
-  candidates.push({m,x:left+m.x*ww/100,y:top+m.y*hh/100,prio,i,fav})
+  const {x,y}=screenPoint(m);
+  if(x<0||x>w||y<0||y>h)continue;
+  candidates.push({m,x,y,prio,i,fav})
  }
  // 用原始百分比定位。平移时只移动整层，图标与文字节点可以重复使用。
  const shown=new Set(),rest=[];
- function show({m,i,fav},offset=0,dot=false){
+ function show({m,i,fav,x,y},offset=0,dot=false){
   let button=pinNodes.get(m);
   if(!button){
    button=document.createElement('button');
    button.dataset.pin=i;button.title=m.name;button.setAttribute('aria-label',m.name);
-   button.style.left=m.x+'%';button.style.top=m.y+'%';button.style.setProperty('--ink',tags[m.type][1]);
+   button.style.setProperty('--ink',tags[m.type][1]);
    if(m.type==='landmark')button.textContent=m.name;else button.innerHTML=ic(m.type,17);
    pinNodes.set(m,button)
+  }
+  if(elevation||button.dataset.projection!=='2d'){
+   button.style.left=elevation?x+'px':m.x+'%';button.style.top=elevation?y+'px':m.y+'%';
+   button.dataset.projection=elevation?'3d':'2d'
   }
   const cls='pin '+(dot?'dot':m.type)+(m===chosen?' selected':'')+(fav?' saved':'');
   if(button.className!==cls)button.className=cls;
@@ -260,14 +385,14 @@ function paint(){
    grid.push({x:p.x,y:p.y,w:8,h:8});show(p,0,true)
  }
  for(const button of [...layer.children])if(!shown.has(button))button.remove();
- const readout=$('#readout'),percent=Math.round(zoom*100)+'%',hint=rest.length?'放大查看密集点位':'拖动平移 · 滚轮缩放';
+ const readout=$('#readout'),percent=Math.round(zoom*100)+'%',hint=elevation?(cur.schematic?'高度表示点位密度':'示意高度 · 右键旋转'):rest.length?'放大查看密集点位':'拖动平移 · 滚轮缩放';
  if(!readout.firstChild)readout.innerHTML='<b></b><span></span>';
  if(readout.firstChild.textContent!==percent)readout.firstChild.textContent=percent;
  if(readout.lastChild.textContent!==hint)readout.lastChild.textContent=hint;
- popup(left,top,ww,hh);
- globalThis.tracking?.paint?.(left,top,ww,hh)
+ popup();
+ globalThis.tracking?.paint?.()
 }
-function popup(left,top,ww,hh){
+function popup(){
  const pop=$('#pop');pop.hidden=!chosen;if(!chosen)return;
  const m=chosen,t=tags[m.type],saved=has(stars,saveId(m));
  if(popupMarker!==m||popupSaved!==saved){
@@ -278,7 +403,7 @@ function popup(left,top,ww,hh){
  <button class="textbutton" data-act="savePin">${ic('star',15)} ${saved?'取消收藏':'收藏点位'}</button>
  ${m.itemIds?.length?'<button class="textbutton" data-act="value">查看物价</button>':''}`;
  }
- const mx=left+m.x*ww/100,my=top+m.y*hh/100,pw=pop.offsetWidth;
+ const {x:mx,y:my}=screenPoint(m),pw=pop.offsetWidth;
  const gap=m.type==='landmark'?Math.min(108,m.name.length*9+16):24;
  const beside=Math.max(mx,w-mx)>=pw+gap+8;
  pop.style.maxHeight=beside?'':Math.min(h*.7,Math.max(my,h-my)-34)+'px';
@@ -307,15 +432,37 @@ function chooser(){
  dlg.addEventListener('close',()=>observer.disconnect(),{once:true})
 }
 function mapEvents(){
- let last={},moving=false,prevDist=0;
+ let last={},moving=false,prevDist=0,prevAngle=0;
+ st.oncontextmenu=ev=>{if(elevation&&!ev.target.closest('#pop,#floors,#track-panel,#task-popup'))ev.preventDefault()};
  st.addEventListener('wheel',ev=>{if(ev.target.closest('#pop'))return;ev.preventDefault();const r=st.getBoundingClientRect();scaleAt(zoom*Math.exp(-Math.sign(ev.deltaY)*.22),ev.clientX-r.x,ev.clientY-r.y)},{passive:false});
- st.onpointerdown=ev=>{if(ev.target.closest('button,#pop,#floors')||ev.button>0)return;st.setPointerCapture(ev.pointerId);last[ev.pointerId]=ev;moving=false};
+ st.onpointerdown=ev=>{
+  const rotate=elevation&&ev.button===2;
+  if(!rotate&&ev.button>0||ev.target.closest('#pop,#floors,#projection')||
+    ev.target.closest('button')&&!(rotate&&ev.target.closest('.pin')))return;
+  st.setPointerCapture(ev.pointerId);last[ev.pointerId]=ev;moving=ev.button===2
+ };
  st.onpointermove=ev=>{let old=last[ev.pointerId];if(!old)return;last[ev.pointerId]=ev;
  let v=Object.values(last),a=v[0],b=v[1];moving=true;
- if(b){let d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),r=st.getBoundingClientRect();if(prevDist)scaleAt(zoom*d/prevDist,(a.clientX+b.clientX)/2-r.x,(a.clientY+b.clientY)/2-r.y);prevDist=d}
+ if(b){
+  const d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),r=st.getBoundingClientRect();
+  const angle=Math.atan2(b.clientY-a.clientY,b.clientX-a.clientX)*180/Math.PI;
+  if(prevDist){
+   if(elevation)orbit(bearing+angle-prevAngle);
+   scaleAt(zoom*d/prevDist,(a.clientX+b.clientX)/2-r.x,(a.clientY+b.clientY)/2-r.y)
+  }
+  prevDist=d;prevAngle=angle
+ }
+ else if(elevation&&(ev.buttons&2||ev.shiftKey))orbit(bearing+(ev.clientX-old.clientX)*.38,tilt+(ev.clientY-old.clientY)*.28);
  else{dx+=ev.clientX-old.clientX;dy+=ev.clientY-old.clientY;queuePaint()}};
  st.onpointerup=st.onpointercancel=ev=>{if(!last[ev.pointerId])return;delete last[ev.pointerId];prevDist=0;if(!moving){chosen=null;$('#mapview').classList.remove('drawer');paint()}};
- st.onkeydown=ev=>{if(ev.target!==st)return;if(ev.key==='+')scaleAt(zoom*1.35);if(ev.key==='-')scaleAt(zoom/1.35);if(ev.key==='Escape')fit()};
+ st.onkeydown=ev=>{
+  if(ev.target!==st)return;
+  if(ev.key==='+')scaleAt(zoom*1.35);if(ev.key==='-')scaleAt(zoom/1.35);if(ev.key==='Escape')fit();
+  if(elevation&&ev.key.startsWith('Arrow')){
+   ev.preventDefault();
+   orbit(bearing+(ev.key==='ArrowRight'?10:ev.key==='ArrowLeft'?-10:0),tilt+(ev.key==='ArrowUp'?-5:ev.key==='ArrowDown'?5:0))
+  }
+ };
 }
 let group='story',query='',region='',trader='',statusFilter='';
 function tasksPage(){
@@ -447,6 +594,8 @@ async function sync(btn){
 }
 function help(){
  modal(`<h2>撤离手册</h2><p>为《逃离塔科夫》新手准备的非官方局外工具，不连接游戏。右上角切换 PvP / PvE，任务追踪、进度与收藏按模式分别保存在本浏览器。</p>
+ <h3>2D 与 3D</h3><p>在地图下方切换视角。3D 下右键拖动可旋转和调整倾角，也可以用方向键或下方的角度按钮。手机双指旋转、捏合缩放。点复位回到初始视角。</p>
+ <p>3D 按社区地图轮廓生成，高度和光影为示意。标记贴在可见表面，实际楼层请看详情并切换楼层核对。迷宫、破冰船和终点线的高度只表示点位聚集程度。</p>
  <h3>多任务追踪</h3><p>在任务列表点加号，或在详情中选择「追踪任务」。地图上的编号和颜色对应各项任务。点标记查看同一位置的所有目标，放大可分开相邻点位。点「任务追踪」查看本图待办，勾选后可在已完成列表中撤销。没有可靠楼层资料的点只显示在总览。</p>
  <h3>先找出口，再找物资</h3><p>点击地图名切换地区。拖动平移，滚轮或双指缩放。地面总览叠加各层标记，楼层选择会收窄范围。密集点会合并显示，搜索并点选结果可单独定位。连续按两次 O 查看本局可用出口。</p>
  <p>Boss 和物资只表示可能出现的区域。地图与商人任务取自常规模式，可能与赛季或 PvE 规则有差别。迷宫、破冰船、终点线是点位示意图，实验室坐标近似。${e(cur?.note)}</p>
@@ -496,6 +645,9 @@ async function actions(ev){
   return
  }
  if(d.act==='tracker')return mountTracking(true);
+ if(d.view){
+  want3D=d.view==='3d';save('mapView',d.view);return applyView()
+ }
  if(d.raid)return tracking.action(b);
  if(d.track){
   const scroll=$('#detail').scrollTop;
@@ -524,6 +676,8 @@ async function actions(ev){
   return
  }
  const act={
+ turnLeft:()=>orbit(bearing-15),turnRight:()=>orbit(bearing+15),north:()=>orbit(0),
+ tilt:()=>orbit(bearing,tilt<32?43:tilt<55?63:22),
  retry:render,retryLayer:loadLayer,atlasinfo:help,close:()=>dlg.close(),choose:chooser,unselect:()=>{chosen=null;paint()},
  in:()=>scaleAt(zoom*1.4),out:()=>scaleAt(zoom/1.4),fit,expand:()=>{$('#mapview').classList.toggle('big');fit(true)},
  layers:()=>$('#mapview').classList.toggle('drawer'),

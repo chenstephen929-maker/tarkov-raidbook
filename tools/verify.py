@@ -5,7 +5,7 @@ import json, math, re, xml.etree.ElementTree as ET
 from task_maps import verify_indexes
 p=Path(__file__).resolve().parents[1]/'public'
 def get(name): return json.loads((p/name).read_text(encoding='utf8'))
-for name in ('index.html','app.js','style.css','tracking.js','tracking.css','brand.svg','contour.svg','maps/SOURCES.md'):assert (p/name).stat().st_size>100
+for name in ('index.html','app.js','style.css','tracking.js','tracking.css','relief.js','brand.svg','contour.svg','maps/SOURCES.md'):assert (p/name).stat().st_size>100
 def asset(url, expected):
     path, _, version = url.partition('?v=')
     assert path == expected, (url, expected)
@@ -13,7 +13,29 @@ def asset(url, expected):
     assert version == sha256(body).hexdigest()[:12], f'资源版本不匹配，请运行 tools/atlas/pack.py: {path}'
     return body
 
+def verify_relief(scene):
+    key = scene['id']
+    mesh = get(f'maps/relief/{key}.json')
+    assert key == mesh['id'] and len(mesh['layers']) == len(scene['floors']), key
+    materials = {'wall','crate','tower','slab','building','floor','locked','stairs','trees','rock','fence','structure'}
+    w, h = round(scene['width']*100), round(scene['height']*100)
+    for layer, floor in zip(mesh['layers'], scene['floors']):
+        assert floor['image'].endswith('?v='+layer['svg']), f'{key} 底图已变化，请重新运行 tools/atlas/relief.py'
+        if scene['schematic']:
+            assert layer['cellSize'] > 0 and layer['cells'] and 'parts' not in layer
+            for x,y,value in layer['cells']:
+                assert 0 <= x*100 < w and 0 <= y*100 < h and 0 <= value <= 100
+            continue
+        assert layer['parts'] and set(layer['parts']) <= materials
+        for parts in layer['parts'].values():
+            for points, rings, faces in parts:
+                assert len(points)%2 == 0 and all(type(n) is int for n in points)
+                assert all(0 <= x <= w and 0 <= y <= h for x,y in zip(points[::2],points[1::2])), key
+                assert rings and all(len(r) >= 3 for r in rings) and faces and len(faces)%3 == 0
+                assert all(type(i) is int and 0 <= i < len(points)//2 for seq in [faces,*rings] for i in seq)
+
 atlas = get('maps/maps.json')
+assert {m['id'] for m in atlas} == {f.stem for f in (p/'maps/relief').glob('*.json')}
 maps = {}
 game_ids = set()
 svg_paths = set()
@@ -23,6 +45,7 @@ for m in atlas:
     assert m['width'] > 0 and m['height'] > 0 and len(m['transform']) == 6
     assert all(math.isfinite(n) for n in m['transform'])
     assert m['image'] == m['floors'][0]['image']
+    verify_relief(m)
     thumb = asset(m['thumbnail'], f"maps/thumbs/{m['id']}.webp")
     assert thumb[:4] == b'RIFF' and thumb[8:12] == b'WEBP'
     assert int.from_bytes(thumb[4:8], 'little') + 8 == len(thumb)

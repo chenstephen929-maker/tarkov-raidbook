@@ -12,6 +12,12 @@
 
 选图面板的 WebP 缩略图由本站调色后的总览 SVG 等比缩小生成。社区底图的缩略图沿用上述署名、非商业限制与 CC BY-NC-SA 4.0 许可。变体共用相应场景的底图和预览，点位拆为独立文件，坐标与楼层索引保持不变。
 
+## 立体视图
+
+本项目从上述 Shebuka 与 Tarkov.dev SVG Maps Project 贡献者绘制的社区底图中提取建筑、墙体、楼板、岩石和植被等已有轮廓，做边界裁剪、曲线采样和三角剖分。对应的 `relief/*.json` 及立体地图改编沿用 [CC BY-NC-SA 4.0](LICENSE-CC-BY-NC-SA-4.0.md)，仅限非商业使用。渲染器按轮廓和类别生成示意高度、表面细节与光影。地图未提供实测建筑高度。标记沿原平面位置投影到可见表面，高度不代表实际所在楼层或游戏内可通行范围。
+
+迷宫、破冰船及终点线只将原有示意图的网格透明度转换成柱高，表示已知点位的聚集程度，不能据此推断建筑、地形或刷新率。
+
 ## 数据和坐标
 
 - 地图边界、旋转角、地标、楼层高度区间来自 [tarkov.dev 的地图配置](https://github.com/the-hideout/tarkov-dev/blob/e8f91c132bb6004e00247a7039826ee08971c2a6/src/data/maps.json)，版权归 Oskar Risberg 等贡献者，随附 [MIT 许可](LICENSE-tarkov-dev.txt)。实验室 SVG 与当前瓦片图不同，按 [TarkovTracker 早期参数](https://github.com/TarkovTracker/tarkovdata/blob/master/maps.json) 和主要出口、房锁近似校准，可能有偏移。

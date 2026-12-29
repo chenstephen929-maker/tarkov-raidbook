@@ -125,7 +125,7 @@ globalThis.tracking=(()=>{
    }
    st.addEventListener('click',ev=>{
     if(!valid(view)||ev.target.closest('#track-panel,#task-popup,#task-pins,#mapnote'))return;
-    if(!ev.target.closest('#tools'))closePopup();
+    if(!ev.target.closest('#tools,#projection'))closePopup();
     if(!ev.target.closest('button')||ev.target.closest('[data-pin],.mobiletools'))setOpen(false)
    });
    st.addEventListener('keydown',ev=>{
@@ -378,24 +378,35 @@ globalThis.tracking=(()=>{
   if(!marks.length)return;
   const m=marks[0];
   const layer=marks.every(p=>p.layer===m.layer)?m.layer:null;
-  const xs=marks.map(p=>p.x),ys=marks.map(p=>p.y);
-  const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
   chosen=null;setOpen(false);closePopup();
   focusPin({...m,floor:layer??0},false);
+   fitTargets(marks,show);
+   if(want3D&&!elevation){
+    const targetView=view;
+    pendingFocus=()=>{if(valid(targetView))fitTargets(marks,show)}
+   }
+   queuePaint()
+ }
+ function fitTargets(marks,show){
+   const projected=marks.map(p=>mapOffset(p,1));
+   const xs=projected.map(p=>p.x),ys=projected.map(p=>p.y);
+   const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
   if(x0!==x1||y0!==y1){
    const top=h>360?110:52,bottom=60;
    const usableW=Math.max(60,w-150),usableH=Math.max(60,h-top-bottom);
-   zoom=Math.max(.6,Math.min(36,usableW*100/(fitW*(x1-x0)),usableH*100/(fitH*(y1-y0))));
-   dx=(.5-(x0+x1)/200)*fitW*zoom-15;
-   dy=(.5-(y0+y1)/200)*fitH*zoom+(top-bottom)/2
-  }else if(show)view.active=m.key;
-  queuePaint()
+   zoom=Math.max(.6,Math.min(36,usableW/(x1-x0),usableH/(y1-y0)));
+   dx=-(x0+x1)*zoom/2-15;
+   dy=-(y0+y1)*zoom/2+(top-bottom)/2
+   }else{
+    dx=-x0*zoom;dy=-y0*zoom;
+    if(show)view.active=marks[0].key
+   }
  }
- function cluster(marks,left,top,ww,hh){
+ function cluster(marks){
   const clusters=new Map();
   for(const m of marks){
    if(floor!==0&&m.layer!==floor)continue;
-   const x=left+m.x*ww/100,y=top+m.y*hh/100;
+   const {x,y}=screenPoint(m);
    if(x<0||y<0||x>w||y>h)continue;
    let hit;
    for(const c of clusters.values()){
@@ -406,12 +417,12 @@ globalThis.tracking=(()=>{
   }
   return clusters
  }
- function paint(left,top,ww,hh){
+ function paint(){
   const v=view;
   if(!valid(v))return;
   if(v.open)dockPanel();
   if(chosen&&v.active)closePopup();
-  const layer=$('#task-pins'),clusters=cluster(v.marks,left,top,ww,hh);
+  const layer=$('#task-pins'),clusters=cluster(v.marks);
   v.clusters=clusters;
   let active;
   for(const [key,pin] of v.pins)if(!clusters.has(key)){pin.remove();v.pins.delete(key)}

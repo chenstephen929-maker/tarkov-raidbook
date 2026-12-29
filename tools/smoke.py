@@ -37,10 +37,11 @@ with ThreadingHTTPServer(("127.0.0.1",0),partial(Handler,directory=str(base/"pub
                  "maps/SOURCES.md", "maps/LICENSE-CC-BY-NC-SA-4.0.md", "maps/LICENSE-tarkov-dev.txt",
                  "maps/SVG-README.md", "data/story.json", "data/items.json", "data/tasks.json"]
         for scene in fetch("maps/maps.json"):
+            paths.append("maps/relief/" + scene["id"] + ".json")
             paths.append(scene['thumbnail'])
             paths.extend(f['image'] for f in scene['floors'])
             paths.extend(v['markersFile'] for v in [scene, *scene['variants']])
-        paths += ["tracking.js", "tracking.css"]
+        paths += ["tracking.js", "tracking.css", "relief.js"]
         paths += ["data/task-maps/" + p.name for p in sorted((base / "public/data/task-maps").glob("*.json"))]
         for path in paths:
             assert fetch(path), path
