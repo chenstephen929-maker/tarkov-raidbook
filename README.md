@@ -1,8 +1,10 @@
 # 撤离手册 · RAIDBOOK
 
-## 私有仓库与远程开发
+## 在线访问与远程开发
 
-本仓库使用私有 GitHub Actions 构建。向 main 推送后，先校验资源和数据，再生成部署包及单文件版。打开 Actions，选择成功的 Private website 工作流，在 Artifacts 区下载所需版本，文件保留 14 天。拉取请求只检查，不部署。没有启用 GitHub Pages，工作流不会改写原有私有预览。
+[在线使用撤离手册](https://chenstephen929-maker.github.io/tarkov-raidbook/)，无需登录。网站和仓库公开，玩家进度、收藏保存在各自浏览器中。不同域名的记录相互独立。
+
+向 `main` 推送后，[Publish Raidbook 工作流](https://github.com/chenstephen929-maker/tarkov-raidbook/actions/workflows/website.yml) 会校验资源和数据、生成部署包及单文件版，再将 `public/` 发布到 GitHub Pages。拉取请求仅执行检查。构建产物在 Actions 的 Artifacts 区保留 14 天，下载构建产物可能需要 GitHub 账号。
 
 开发环境使用 Python 3.10+ 和 Node.js 20+，站点已含快照，启动时无需联网或密钥。Codex Cloud 选择这个仓库的 main 分支，安装和验证命令为 `sh tools/check.sh`。开发容器也会在首次创建时执行检查。
 

@@ -1,4 +1,4 @@
-name: Private website
+name: Publish Raidbook
 on:
   push:
     branches: [main]
@@ -26,10 +26,9 @@ jobs:
         run: sh tools/check.sh
 
   package:
-    name: Build private downloads
+    name: Build downloads and Pages artifact
     needs: check
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    environment: private-preview
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -50,4 +49,24 @@ jobs:
           path: build/Raidbook.html
           retention-days: 14
           if-no-files-found: error
+      - name: Package only the public site
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: public
+
+  deploy:
+    name: Publish GitHub Pages
+    needs: package
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - id: publish
+        uses: actions/deploy-pages@v4
 
