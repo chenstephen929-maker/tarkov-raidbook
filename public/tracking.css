@@ -1,0 +1,119 @@
+/* 任务攻略 */
+.task-line,.track-actions,.quick-track,.track-number,.track-choices button,.track-head,.only-switch,.track-tabs,
+.track-listing,.tracked-title,.track-row,.track-check,.track-locate small,.track-add,.track-links,#restore-layers,
+#mapnote #track-guide,.task-pin b,.task-pin span{display:flex;align-items:center}
+.task-line{gap:6px}
+.task-line .taskrow{flex:1;min-width:0;overflow-wrap:anywhere;gap:9px;padding:11px 8px}
+.quick-track{flex:none;justify-content:center;width:36px;height:40px;color:#acb8c0;border-radius:8px}
+.quick-track:hover,.quick-track:focus-visible{color:var(--brand);background:#ffffff0d}
+.track-number{display:inline-flex;align-items:center;justify-content:center;min-width:23px;height:23px;padding:0 4px;border-radius:7px;color:#10191b;background:var(--track);font-size:.81rem;font-weight:800;line-height:1;flex:none}
+.track-actions{flex-wrap:wrap;gap:9px;margin-top:14px}
+.track-actions button{min-height:39px;margin:0;gap:8px}
+.track-actions .track-action{color:#ffbc7d;background:#402f22;box-shadow:inset 0 0 0 1px #825735}
+.track-actions .track-action:hover{background:#513a27}
+.track-actions .track-action[aria-pressed=true]{color:#f5e3d3;background:#34302c}
+.track-choices{display:grid;gap:6px;margin-top:20px}
+.track-choices button{border:1px solid #3b444b;background:#232a30;padding:12px;gap:10px;border-radius:8px}
+.track-choices button:hover{border-color:var(--brand)}
+.track-choices small,.track-head .only-switch,.track-head .textbutton{margin-left:auto}
+.objective.target-step{background:#ffad6010;box-shadow:-4px 0 var(--brand);padding-inline:10px}
+#catalog .opts .select:last-child{flex:1.1}
+
+/* 地图上的开关和任务抽屉 */
+#mapnote #track-toggle{color:#f9e5cd}
+#mapnote #track-toggle:hover,#mapnote #track-toggle[aria-expanded=true],#mapnote #track-only{color:#ffd3a0;background:#423023f7;border-color:#a37349}
+#track-toggle[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+#mapnote #track-guide{padding:0;gap:0;max-width:100%;min-width:0}
+#track-guide button{min-height:39px;padding:0 11px;font-size:.88rem;min-width:0;white-space:nowrap}
+#track-guide button+button{border-left:1px solid #474a48;flex:none}
+#track-guide span{display:block;max-width:14em;overflow:hidden;text-overflow:ellipsis}
+#mapnote #track-guide button:hover{color:#fff}
+#track-panel,#task-popup{position:absolute;z-index:5;overflow:hidden;cursor:default;touch-action:pan-y;overscroll-behavior:contain;color:#ecf0ef;font-size:.88rem;line-height:1.55;background:#171e22fa;border:1px solid #46535b;border-radius:13px;box-shadow:0 10px 28px #03060866;user-select:text}
+#track-panel{top:72px;left:20px;width:min(365px,calc(100% - 40px));max-height:calc(100% - 145px)}
+#track-panel:not([hidden]){display:flex;flex-direction:column}
+#track-panel .track-scroll{min-height:0;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;padding:0 15px}
+.track-head{padding:8px 9px 6px 16px;gap:9px;flex:none}
+.track-head>b{font-size:1rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.track-head .icon{margin-left:auto}
+.track-head .only-switch+.icon,.track-head .textbutton+.icon{margin-left:0}
+.only-switch{padding:6px 9px;gap:6px;border-radius:6px;color:#c6cfd2;background:#273036;font-size:.8rem;white-space:nowrap}
+.only-switch svg,.track-check svg{color:transparent;border:1px solid #78858a;border-radius:4px}
+.only-switch[aria-pressed=true] svg,.track-check[aria-pressed=true] svg{color:#23170c;background:var(--brand);border-color:var(--brand)}
+.only-switch[aria-pressed=true]{color:#ffc68c;background:#453429}
+#side.only-tasks .asidebody{opacity:.42}
+#restore-layers{gap:7px;font-size:.86rem;padding:13px 22px;color:#ffc68c}
+.track-tabs{padding:0 12px;border-bottom:1px solid var(--line);gap:10px;flex:none}
+.track-tabs button{flex:1;text-align:center;color:#a9b4bb;font-weight:550;font-size:.84rem;padding:8px 0 10px;border-bottom:2px solid transparent;white-space:nowrap}
+.track-tabs button[aria-pressed=true]{color:var(--brand);border-color:var(--brand)}
+.track-card,.track-listing{padding:13px 0;overflow-wrap:anywhere}
+.track-card+.track-card,.track-listing+.track-listing,.track-finished,.track-add{border-top:1px solid var(--line)}
+.tracked-title,.track-listing{gap:9px}
+.tracked-title{width:100%;margin-bottom:5px;font-size:.94rem}
+.tracked-title small{margin-left:auto;white-space:nowrap}
+.tracked-title:hover,.track-listing button:hover,.track-locate:hover,.track-tabs button:hover,.track-add:hover{color:var(--brand)}
+.track-listing>button:first-of-type{flex:1}
+.track-listing small{margin-top:3px}
+.track-row{align-items:flex-start;gap:6px;margin-left:-5px}
+.track-check{width:31px;height:37px;justify-content:center;flex:none}
+.track-check svg{width:17px;height:17px}
+.track-check:hover svg{border-color:var(--brand)}
+.track-locate{flex:1;padding:8px 0;line-height:1.55}
+.track-locate small{gap:6px;color:#b6c5ca;margin-top:4px;font-size:.78rem}
+.track-card em{font-size:.78rem;font-style:normal;color:#87d7e2}
+.track-branch,.track-notice,.track-empty{color:#abb6bd;font-size:.82rem;line-height:1.65;padding:9px 0 14px}
+.track-branch{color:#e9b67c;padding:6px 0}
+.track-empty{padding:23px 5px;text-align:center}
+.track-finished{color:#a9b3bb;padding:12px 0}
+.track-finished summary{cursor:pointer;padding:5px 0}
+.track-finished .track-locate{text-decoration:line-through}
+.track-add{flex:none;justify-content:center;gap:6px;color:#f6be87;min-height:44px;font-size:.86rem}
+.track-card .loc{font-size:.79rem;margin:4px 5px 3px 0;padding:5px 8px}
+.kit-row,.track-card>div>small,.kit-row small{margin-top:9px}
+.track-links{justify-content:space-between;gap:10px;margin-top:7px}
+.track-links button{margin:0;white-space:nowrap}
+
+/* 颜色和编号表示任务，形状表示点位依据。 */
+#task-pins{position:absolute;inset:0;z-index:1;pointer-events:none}
+#layerState:not([hidden])~#task-pins,#layerState:not([hidden])~#task-popup{display:none}
+.pin.tasks.task-pin{
+ width:29px;height:29px;color:#14191c;background:var(--track);
+ border-radius:7px;border:2px solid #13191b;box-shadow:0 0 0 1px var(--track),0 3px 9px #080c0deb;
+ font-weight:800;font-size:.94rem;line-height:1;
+}
+.task-pin b{justify-content:center;min-width:100%;height:100%;font-weight:800}
+.pin.tasks.task-pin.zone{border-radius:50%;border-style:dashed}
+.pin.tasks.task-pin.spawn{rotate:45deg;transform-origin:0 0}
+.task-pin.spawn b{rotate:-45deg}
+.task-pin span{position:absolute;top:-9px;right:-10px;min-width:18px;height:18px;justify-content:center;border-radius:11px;padding:0 4px;background:#151a1f;color:white;font-size:.72rem;border:1px solid var(--track)}
+.task-pin.spawn span{top:-12px;right:3px;rotate:-45deg}
+.pin.tasks.task-pin:hover,.pin.tasks.task-pin.selected,.pin.tasks.task-pin:focus-visible{outline:2px solid white;outline-offset:2px}
+#task-popup{width:min(334px,calc(100% - 16px));max-height:min(78%,580px);overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+#task-popup .track-head{position:sticky;top:0;background:#20282d;border-bottom:1px solid #39434a}
+#task-popup .track-card{margin:0 15px}
+#task-popup p{margin:8px 0 2px}
+#task-popup .track-head b{font-size:.92rem}
+.track-dock-name,#side.tracking-open :is(.asidebody,.tip,#restore-layers,.track-map-name){display:none}
+#side.tracking-open .track-dock-name{display:inline}
+#side.tracking-open #track-panel{position:static;z-index:auto;flex:1 0 250px;max-height:none;width:100%;border:0;box-shadow:none;border-radius:0;background:inherit}
+#side.tracking-open .track-tabs{gap:4px;padding:0 6px}
+#side.tracking-open .track-tabs button{font-size:.8rem}
+@media(max-width:790px){
+ #mapnote{max-width:calc(100% - 80px)}
+ #mapnote #track-toggle,#mapnote #track-only{padding:7px 10px;min-height:35px}
+ #track-guide button{min-height:34px;padding:0 8px;font-size:.8rem}
+ #track-panel{top:auto;bottom:0;left:0;width:100%;max-height:min(74%,580px);border-radius:17px 17px 0 0;padding-bottom:env(safe-area-inset-bottom)}
+ #task-popup{max-height:min(56%,calc(100% - 180px));top:auto!important;bottom:8px;left:50%!important;transform:translateX(-50%);width:min(415px,calc(100% - 16px))}
+ .track-head .icon,.track-listing .icon{width:40px;height:40px}
+ .track-check{width:38px;height:40px}
+ .quick-track{width:40px;height:44px}
+ .track-locate{padding:10px 0}
+ .track-card .loc{padding:7px 9px}
+ .task-line .taskrow{padding:12px 7px}
+ .track-actions button{min-height:42px}
+ .track-actions .loc{padding:8px 10px}
+ .task-pin::before{position:absolute;content:'';inset:-6px}
+}
+@media(max-height:490px){
+ #track-panel{top:8px;bottom:auto;max-height:calc(100% - 16px)}
+ #task-popup{max-height:calc(100% - 16px)}
+}

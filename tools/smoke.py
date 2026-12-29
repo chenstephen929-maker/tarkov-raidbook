@@ -40,6 +40,8 @@ with ThreadingHTTPServer(("127.0.0.1",0),partial(Handler,directory=str(base/"pub
             paths.append(scene['thumbnail'])
             paths.extend(f['image'] for f in scene['floors'])
             paths.extend(v['markersFile'] for v in [scene, *scene['variants']])
+        paths += ["tracking.js", "tracking.css"]
+        paths += ["data/task-maps/" + p.name for p in sorted((base / "public/data/task-maps").glob("*.json"))]
         for path in paths:
             assert fetch(path), path
         print(f"OK: {len(paths)+1} responses under project subpath, including versioned map assets.")

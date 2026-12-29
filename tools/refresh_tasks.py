@@ -2,11 +2,16 @@
 """Build a Chinese/English offline trader-task index from Tarkov.dev's JSON API.
 Python 3.9+. Run with --offline to rebuild using previously downloaded raw/ files.
 """
-import argparse, gzip, json, math, os, re, tempfile, time, urllib.request
+import argparse, gzip, json, math, re, time, urllib.request
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
+
+if __package__:
+    from .task_maps import encode, prepare_indexes, save_atomic, write_indexes
+else:
+    from task_maps import encode, prepare_indexes, save_atomic, write_indexes
 
 HERE = Path(__file__).resolve().parent
 BASE = "https://json.tarkov.dev/regular/"
@@ -99,15 +104,6 @@ def download(name):
             if attempt == 2:
                 raise
             time.sleep(2 ** attempt)
-
-def save_atomic(path, data):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
-        tmp.write(data)
-    try:
-        os.replace(tmp.name, path)
-    finally:
-        Path(tmp.name).unlink(missing_ok=True)
 
 class Catalog:
     def __init__(self, raw):
@@ -322,11 +318,13 @@ def main():
             raw = dict(pool.map(download, SOURCES))
         dt = datetime.now(timezone.utc)
     data = build(raw, dt.isoformat(timespec="seconds").replace("+00:00", "Z"))
-    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    payload = encode(data)
+    indexes = prepare_indexes(data["tasks"], args.output.parent)
     if not args.offline:
         for key, path in files.items():
             save_atomic(path, raw[key])
     save_atomic(args.output, payload)
+    write_indexes(indexes)
     print(json.dumps(data["meta"], ensure_ascii=True), len(payload), "bytes")
 
 if __name__ == "__main__":

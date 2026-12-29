@@ -8,8 +8,8 @@ out.mkdir(exist_ok=True)
 dst=root/'public'
 html=(dst/'index.html').read_text('utf8')
 html=html.replace('<link rel="preload" href="maps/maps.json" as="fetch" crossorigin>','')
-js=(dst/'app.js').read_text('utf8')
-css=(dst/'style.css').read_text('utf8')
+js=(dst/'tracking.js').read_text('utf8')+';\n'+(dst/'app.js').read_text('utf8')
+css=(dst/'style.css').read_text('utf8')+'\n'+(dst/'tracking.css').read_text('utf8')
 def image(name,kind='svg+xml'):
  return f'data:image/{kind};base64,'+base64.b64encode((dst/name).read_bytes()).decode()
 data={f.relative_to(dst).as_posix():json.loads(f.read_text('utf8')) for f in dst.rglob('*.json')}

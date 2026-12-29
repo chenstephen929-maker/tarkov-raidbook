@@ -2,9 +2,10 @@
 from hashlib import sha256
 from pathlib import Path
 import json, math, re, xml.etree.ElementTree as ET
+from task_maps import verify_indexes
 p=Path(__file__).resolve().parents[1]/'public'
 def get(name): return json.loads((p/name).read_text(encoding='utf8'))
-for name in ('index.html','app.js','style.css','brand.svg','contour.svg','maps/SOURCES.md'):assert (p/name).stat().st_size>100
+for name in ('index.html','app.js','style.css','tracking.js','tracking.css','brand.svg','contour.svg','maps/SOURCES.md'):assert (p/name).stat().st_size>100
 def asset(url, expected):
     path, _, version = url.partition('?v=')
     assert path == expected, (url, expected)
@@ -61,6 +62,7 @@ assert set(maps) == {f.stem for f in (p/'maps/markers').glob('*.json')}
 print(f'OK: {len(atlas)} scenes and previews, {len(svg_paths)} floors, {marker_count} markers.')
 story=get('data/story.json')
 tasks=get('data/tasks.json')['tasks']
+verify_indexes(story,tasks,atlas)
 prices=get('data/items.json')['items']
 n=0
 for t in story+tasks:
