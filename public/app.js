@@ -77,11 +77,16 @@ let cur,normalMarkers=[],activeMarkers=[],locSearch='',mapFav=false,listOpen=fal
 let layerEpoch=0,mapReady=false,popupMarker=null,popupSaved=false;
 const pinNodes=new Map(),pinOrder=['tasks','boss','landmark','extract','key','loot'];
 const tips={customs:'先记住河、桥和红仓库三个地标。过桥前先找好对岸掩体，宿舍区交火频繁，可以绕行。','ground-zero':'沿主干道辨认楼名和路口。先确认能用的撤离点，再进楼找任务物品。',woods:'先找湖边、锯木厂和山脊定位。地图边缘有雷区，留意警告牌。',interchange:'先确认商场内外与楼层。停车场较暗，记住进楼的扶梯和出口。',factory:'先记住所在楼层和铁门编号。地下通道可以绕开部分交火区。'};
+function releaseMap(){
+ // 缓存中保留的是图片元素。先断开父节点，避免它连带保留整棵旧地图 DOM。
+ st?.querySelector('#base')?.remove();
+ st=null;mapReady=false;normalMarkers=[];activeMarkers=[];pinNodes.clear();popupMarker=chosen=null
+}
 function mapPage(){
+ releaseMap();
  cur=byId(mapid)||maps[0];mapid=cur.id;
  if(!cur.floors?.[floor])floor=0;
  const fs=cur.floors||[];
- mapReady=false;normalMarkers=[];activeMarkers=[];pinNodes.clear();popupMarker=null;
  el.innerHTML=`<div id="mapview"><aside id="side">
  <div class="maphead"><div class="eyebrow">作战区域</div><button id="choose" data-act="choose"><strong>${e(cur.name)}</strong> <span>${e(cur.nameEn)}</span>${ic('down',19)}</button>
  <div class="stats">${cur.duration?ic('clock',15)+e(cur.duration)+' 分钟':''} ${cur.players?ic('user',15)+e(cur.players)+' 人':''}</div></div>
@@ -416,6 +421,7 @@ async function data(name){
 async function render(){
  const n=++epoch;
  const path=location.hash.slice(1);page=Object.hasOwn(names,path)?path:'map';
+ if(page!=='map'&&st)releaseMap();
  for(const k in names)$('#nav-'+k).classList.toggle('active',k===page);
  $$('[data-mode]').forEach(b=>b.classList.toggle('active',mode===b.dataset.mode));
  try{

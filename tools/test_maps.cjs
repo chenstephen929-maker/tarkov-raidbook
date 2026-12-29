@@ -114,6 +114,7 @@ async function testSwitching(browser) {
   await choose(page, 'woods');
   await ready(page, '森林');
   assert((await page.textContent('#matches')).includes(points('woods').length+' 个点位'));
+  const oldView = await page.evaluateHandle(() => new WeakRef(document.querySelector('#mapview')));
   for (const id of ['night-factory', 'factory', 'ground-zero-21', 'ground-zero']) {
     await choose(page, id);
     await ready(page, entries.find(m => m.id === id).name);
@@ -122,6 +123,10 @@ async function testSwitching(browser) {
   const loaded = requests.filter(path => path.startsWith('maps/') && !path.includes('/thumbs/'));
   assert.deepEqual(loaded, [...new Set(loaded)], '底图与点位应合并在途请求、复用已加载资源');
   assert(loaded.includes('maps/markers/night-factory.json') && loaded.includes('maps/markers/factory.json'));
+  const client = await page.context().newCDPSession(page);
+  await client.send('HeapProfiler.collectGarbage');
+  assert(await oldView.evaluate(ref => !ref.deref()), '图片缓存不应保留上一张地图的面板');
+  await oldView.dispose();
   assert.deepEqual(errors, []);
   await page.close();
 }
