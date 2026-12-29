@@ -176,20 +176,28 @@ async function testTouch(browser) {
   await page.goto(base);
   await ready(page, '海关');
   const client = await page.context().newCDPSession(page);
-  const send = (type, ...xs) => client.send('Input.dispatchTouchEvent', {
-    type, touchPoints: xs.map((x, id) => ({x, y: 230, id: id+1}))
-  });
+  // 分帧移动手指，避免把整个手势压进一个事件循环，导致触控移动被合并。
+  async function send(type, ...xs) {
+    await client.send('Input.dispatchTouchEvent', {
+      type, touchPoints: xs.map((x, id) => ({x, y: 230, id: id+1}))
+    });
+    await page.waitForTimeout(48);
+  }
   const x = (await page.locator('#base').boundingBox()).x;
   await send('touchStart', 110);
+  await send('touchMove', 135);
   await send('touchMove', 165);
   await send('touchEnd');
   await page.waitForFunction(x => document.querySelector('#base').getBoundingClientRect().x > x+25, x);
   const width = (await page.locator('#base').boundingBox()).width;
   await send('touchStart', 110, 200);
   await send('touchMove', 90, 220);
+  await send('touchMove', 75, 235);
   await send('touchMove', 60, 250);
   await send('touchEnd');
   await page.waitForFunction(w => document.querySelector('#base').getBoundingClientRect().width > w+20, width);
+  // 给两次手势留出抬手间隔。紧接缩放发送的合成轻触有时只有 touchend，没有 click。
+  await page.waitForTimeout(320);
   await page.tap('[data-act="layers"]');
   await page.fill('#loc', '宿舍220房间钥匙');
   await page.locator('#matches [data-target]').first().tap();
