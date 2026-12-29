@@ -1,6 +1,7 @@
 """Rebuild the map data and assets from public sources archived by download.py."""
 from atlas import *
 from names import tr
+from pack import PUBLIC_MAPS, pack
 from statistics import mean
 from collections import Counter
 def center(positions):
@@ -106,8 +107,27 @@ def details(k,base):
     if k=='ground-zero-tutorial':note.append('教程场景数据有限')
     if unfixed:note.append('、'.join(sorted(unfixed))+' 未提供固定坐标')
     return dict(id=k,gameId=m['id'],name=CUSTOM.get(k,ZH[m['name']]),nameEn=EN[m['name']],players=m['players'],duration=m['raidDuration'],markers=result,note='。'.join(note))
+def preserve_palette(backgrounds):
+    # 社区底图版本固定。更新点位时沿用已审阅的配色，示意图仍按新数据绘制。
+    catalog = PUBLIC_MAPS / 'maps.json'
+    if not catalog.exists():
+        return
+    published = {m['id']: m for m in json.loads(catalog.read_text('utf8'))}
+    for scene in backgrounds:
+        old = published.get(scene['id'])
+        if not old or scene['schematic']:
+            continue
+        if (any(old[k] != scene[k] for k in ('width', 'height', 'transform')) or
+                [f['name'] for f in old['floors']] != [f['name'] for f in scene['floors']]):
+            raise ValueError(f"{scene['id']} 底图参数有变，请先核对楼层、变换和调色")
+        for floor in scene['floors']:
+            name = Path(floor['image']).name
+            shutil.copyfile(PUBLIC_MAPS / name, OUT / name)
+
+
 def main():
     backgrounds=make_backgrounds()
+    preserve_palette(backgrounds)
     for bg in backgrounds:
         bg.update(details(bg['id'],bg))
         bg['variants']=[details(k,bg) for k in ALT.get(bg['id'],[])]
@@ -116,7 +136,7 @@ def main():
             assert all(0<=a['x']<=100 and 0<=a['y']<=100 and a['name'] and (a['floor'] is None or a['floor']<len(bg['floors'])) for a in m['markers'])
         assert all((ROOT/l['image']).exists() for l in bg['floors'])
     print('Omitted',len(OMITTED),OMITTED[:8])
-    (OUT/'maps.json').write_text(json.dumps(backgrounds,separators=(',',':'),ensure_ascii=False),'utf8')
+    pack(OUT, backgrounds)
     shutil.copyfile(SRC/'LICENSE.md',OUT/'LICENSE-CC-BY-NC-SA-4.0.md')
     shutil.copyfile(SRC/'LICENSE-dev.txt',OUT/'LICENSE-tarkov-dev.txt')
     shutil.copyfile(SRC/'README.md',OUT/'SVG-README.md')

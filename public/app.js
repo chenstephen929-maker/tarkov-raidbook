@@ -35,7 +35,34 @@ function modal(s,cls=''){dlg.className=cls;dlg.innerHTML='<button class="icon x"
 const label=(k,label,action)=>'<button class="icon" data-act="'+action+'" title="'+label+'" aria-label="'+label+'">'+ic(k,20)+'</button>';
 function link(url,name){return /^https:\/\//.test(url)?'<a class="link" href="'+e(url)+'" target="_blank" rel="noopener noreferrer">'+e(name)+'</a>':''}
 const byId=id=>maps.find(m=>m.id===id)||maps.find(m=>m.base===id),mn=id=>byId(id)?.name||id;
-const json=async url=>{const r=await fetch(url);if(!r.ok)throw Error(url+' '+r.status);return r.json()};
+// 同一个 URL 共用进行中的请求，失败后允许重试。
+const resources=new Map(),offline=globalThis.raidbookOffline;
+function cached(url,load){
+ if(!resources.has(url))resources.set(url,load().catch(err=>{resources.delete(url);throw err}));
+ return resources.get(url)
+}
+function json(url,validate){
+ return cached(url,async()=>{
+  let result;
+  if(offline)result=offline.data[url.split('?')[0]];
+  else{
+   const r=await fetch(url);
+   if(!r.ok)throw Error(url+' '+r.status);
+   result=await r.json()
+  }
+  if(!result||validate&&!validate(result))throw Error('资料与地图不匹配 '+url);
+  return result
+ })
+}
+function baseImage(url){
+ return cached(url,()=>new Promise((resolve,reject)=>{
+  const img=new Image();
+  img.id='base';img.draggable=false;
+  img.onload=()=>resolve(img);
+  img.onerror=()=>reject(Error('底图加载失败 '+url));
+  img.src=url
+ }))
+}
 function search(id,hint,q){return '<label class="search">'+ic('search')+'<input id="'+id+'" type="search" placeholder="'+hint+'" aria-label="'+hint+'" value="'+e(q)+'"></label>'}
 function segment(obj,value,key){return '<div class="segment">'+Object.entries(obj).map(([k,v])=>'<button data-'+key+'="'+k+'" class="'+(value===k?'active':'')+'">'+v+'</button>').join('')+'</div>'}
 function selector(id,options,value){return '<label class="select"><select aria-label="'+e(options[0][1])+'" id="'+id+'">'+options.map(([i,n])=>'<option value="'+e(i)+'" '+(i===value?'selected':'')+'>'+e(n)+'</option>').join('')+'</select>'+ic('down',15)+'</label>'}
@@ -46,13 +73,15 @@ function go(p){dlg.close();if(location.hash==='#'+p)render();else location.hash=
 $('#help').innerHTML=ic('help',20);
 $('#nav').innerHTML=Object.entries(names).map(([k,n])=>'<a href="#'+k+'" id="nav-'+k+'">'+ic(k,19)+n+'</a>').join('');
 
-let cur,activeMarkers=[],locSearch='',mapFav=false,listOpen=false,chosen=null,fitW,fitH,w,h,scale0,st,pending=false;
+let cur,normalMarkers=[],activeMarkers=[],locSearch='',mapFav=false,listOpen=false,chosen=null,fitW,fitH,w,h,scale0,st,pending=false;
+let layerEpoch=0,mapReady=false,popupMarker=null,popupSaved=false;
+const pinNodes=new Map(),pinOrder=['tasks','boss','landmark','extract','key','loot'];
 const tips={customs:'先记住河、桥和红仓库三个地标。过桥前先找好对岸掩体，宿舍区交火频繁，可以绕行。','ground-zero':'沿主干道辨认楼名和路口。先确认能用的撤离点，再进楼找任务物品。',woods:'先找湖边、锯木厂和山脊定位。地图边缘有雷区，留意警告牌。',interchange:'先确认商场内外与楼层。停车场较暗，记住进楼的扶梯和出口。',factory:'先记住所在楼层和铁门编号。地下通道可以绕开部分交火区。'};
 function mapPage(){
- cur=byId(mapid)||atlas[0];mapid=cur.id;
+ cur=byId(mapid)||maps[0];mapid=cur.id;
  if(!cur.floors?.[floor])floor=0;
  const fs=cur.floors||[];
- activeMarkers=[...(guide?.marks||[]),...cur.markers];
+ mapReady=false;normalMarkers=[];activeMarkers=[];pinNodes.clear();popupMarker=null;
  el.innerHTML=`<div id="mapview"><aside id="side">
  <div class="maphead"><div class="eyebrow">作战区域</div><button id="choose" data-act="choose"><strong>${e(cur.name)}</strong> <span>${e(cur.nameEn)}</span>${ic('down',19)}</button>
  <div class="stats">${cur.duration?ic('clock',15)+e(cur.duration)+' 分钟':''} ${cur.players?ic('user',15)+e(cur.players)+' 人':''}</div></div>
@@ -61,31 +90,66 @@ function mapPage(){
  <div class="tip"><b>${ic('book',16)} 新手提示</b><p>${e(tips[cur.base]||'每局可用出口不同。按两次 O 确认本局可用撤离点，再检查是否需要钥匙、费用或其他条件。')}</p></div>
  <div class="sidefoot"><button data-act="atlasinfo">${ic('help',16)} 地图说明与来源</button>${link(cur.url,'原图参考')}</div>
  </aside><section id="stage" aria-label="交互地图" tabindex="0">
- <div id="scene"><img alt="${e(cur.name)}地图" id="base" draggable="false" src="${e(fs[floor]?.image||cur.image)}"></div><div id="markers"></div>
+ <div id="scene"></div><div id="markers"></div><div id="layerState" role="status"></div>
  <div id="tools">${label('expand','切换全屏地图','expand')}<div>${label('plus','放大','in')}${label('minus','缩小','out')}${label('fit','复位','fit')}</div></div>
  <div class="mobiletools"><button data-act="layers">${ic('layers')} ${e(cur.name)} · 图层</button><button data-act="choose">换地图</button></div>
  <div id="mapnote">${guide?`<button data-act="backTask">${ic('tasks')} ${e(guide.t.name)} · 返回攻略</button><button data-act="cancelGuide" aria-label="取消任务定位">${ic('close')}</button>`:''}${cur.schematic?'<span>坐标示意图 · 无建筑底图</span>':''}</div>
  <div id="readout"></div>${fs.length>1?'<div id="floors">'+ic('layers',17)+selector('floor',fs.map((f,i)=>[i,i===0?'总览 · '+f.name:f.name]),floor)+'</div>':''}
  <div id="pop"></div></section></div>`;
- st=$('#stage');filters();mapEvents();fit();if(w<600&&fitH<h*.55)scaleAt(Math.min(1.85,h*.52/fitH));if(guide?.marks?.length)focusPin(guide.marks[0],false);
+ st=$('#stage');mapEvents();fit();if(w<600&&fitH<h*.55)scaleAt(Math.min(1.85,h*.52/fitH));if(guide?.marks?.length)focusPin(guide.marks[0],false);
+ $('#loc').disabled=true;
  $('#loc').oninput=ev=>{locSearch=ev.target.value;filters();paint()};
- if($('#floor'))$('#floor').onchange=ev=>{floor=Number(ev.target.value);$('#base').src=fs[floor].image;chosen=null;filters();paint()};
+ if($('#floor'))$('#floor').onchange=ev=>{floor=Number(ev.target.value);chosen=null;loadLayer()};
+ loadLayer()
+}
+async function loadLayer(){
+ const n=++layerEpoch,stage=st,map=cur,layer=map.floors[floor],status=$('#layerState');
+ const current=()=>n===layerEpoch&&stage.isConnected&&page==='map'&&map.id===mapid;
+ mapReady=false;stage.setAttribute('aria-busy','true');
+ $('#scene').replaceChildren();$('#markers').hidden=$('#pop').hidden=true;
+ status.hidden=false;status.textContent='正在加载'+map.name+' · '+layer.name+'…';
+ let data,img;
+ try{
+  [data,img]=await Promise.all([
+   json(map.markersFile,x=>x?.id===map.id&&Array.isArray(x.markers)),
+   baseImage(layer.image)
+  ])
+ }catch(err){
+  if(!current())return;
+  console.error(err);stage.setAttribute('aria-busy','false');
+  status.innerHTML=`<span>${e(map.name)} · ${e(layer.name)} 加载失败</span><button class="primary" data-act="retryLayer">重试</button>`;
+  return
+ }
+ // 点位、底图和图层必须属于最后一次选择，过期的响应只留在缓存中。
+ if(!current())return;
+ img.alt=map.name+'地图 · '+layer.name;$('#scene').replaceChildren(img);
+ const firstLayer=normalMarkers!==data.markers;
+ normalMarkers=data.markers;
+ activeMarkers=[...(guide?.marks||[]),...normalMarkers];
+ $('#markers').hidden=false;status.hidden=true;
+ stage.setAttribute('aria-busy','false');mapReady=true;
+ filters();
+ if(firstLayer){$('#loc').disabled=false;globalThis.tracking?.mount?.()}
+ paint()
 }
 const saveId=m=>mapid+'/'+(m.id||[m.type,m.x,m.y].join('_'));
 function filters(){
- const q=lower(locSearch),ms=cur.markers,only=mapFav||q||listOpen;
+ const q=lower(locSearch),ms=normalMarkers,only=mapFav||q||listOpen;
  $('#filters').innerHTML=`<div class="layerTitle"><b>地图图层</b><button data-act="toggle">${Object.values(visible).every(Boolean)?'全部隐藏':'全部显示'}</button></div>`+Object.keys(visible).map(k=>`<button class="layer ${visible[k]?'on':''}" data-layer="${k}" aria-pressed="${visible[k]}" style="--ink:${tags[k][1]}"><i>${ic(k,17)}</i>${tags[k][0]} <small>${ms.filter(m=>m.type===k).length}</small><span class="switch"></span></button>`).join('')+`<button data-act="fav" class="layer fav ${mapFav?'on':''}"><i>${ic('star')}</i>只看收藏 <small>${ms.filter(m=>has(stars,saveId(m))).length}</small><span class="switch"></span></button>`;
  const hits=ms.filter(m=>(!mapFav||has(stars,saveId(m)))&&(!q||matches(m,q)));
  $('#matches').innerHTML=only?`<div class="layerTitle"><b>${hits.length} 个点位</b><button data-act="clearFind">清除</button></div>`+hits.map(m=>`<button data-target="${activeMarkers.indexOf(m)}" style="color:${tags[m.type][1]}">${ic(m.type,15)} <span>${e(m.name)}${m.floor!=null?' · '+e(cur.floors[m.floor]?.name):''}</span></button>`).join(''):'<button class="listbtn" data-act="list">'+ic('layers',16)+' 浏览全部 '+ms.length+' 个点位</button>';
  $('#side').classList.toggle('searching',!!only);
 }
 function matches(m,q){return lower([m.name,m.nameEn,m.detail,tags[m.type][0]].join(' ')).includes(q)}
-function fit(){
+function fit(keepSelection=false){
  if(!st||!st.isConnected)return;
  w=st.clientWidth;h=st.clientHeight;
  scale0=Math.min((w-44)/cur.width,(h-65)/cur.height);
  fitW=cur.width*scale0;fitH=cur.height*scale0;
- zoom=1;dx=0;dy=0;chosen=null;paint();
+ if(keepSelection&&chosen){
+  dx=(.5-chosen.x/100)*fitW*zoom;dy=(.5-chosen.y/100)*fitH*zoom
+ }else{zoom=1;dx=0;dy=0;chosen=null}
+ paint()
 }
 function scaleAt(z,x=w/2,y=h/2){
  const nz=Math.max(.6,Math.min(36,z));
@@ -94,30 +158,58 @@ function scaleAt(z,x=w/2,y=h/2){
 function queuePaint(){if(pending)return;pending=true;requestAnimationFrame(()=>{pending=false;if(st?.isConnected)paint()})}
 function focusPin(m,popup=true){
  if(!m)return;
- if(m.floor!=null&&cur.floors?.[m.floor]&&$('#floor')){floor=m.floor;$('#floor').value=floor;$('#base').src=cur.floors[floor].image}
+ if(m.floor!=null&&m.floor!==floor&&cur.floors?.[m.floor]&&$('#floor')){floor=m.floor;$('#floor').value=floor;loadLayer()}
  zoom=Math.max(zoom,2.4);dx=-(m.x/100-.5)*fitW*zoom;dy=-(m.y/100-.5)*fitH*zoom;chosen=popup?m:null;$('#mapview').classList.remove('drawer');paint()
 }
 
 function paint(){
- const ww=fitW*zoom,hh=fitH*zoom,bx=ww*.5+w*.32,by=hh*.5+h*.32;
+ if(!mapReady||!st?.isConnected)return;
+ const ww=fitW*zoom,hh=fitH*zoom,bx=ww*.5+w*.32,by=hh*.5+h*.32,onlyTasks=globalThis.tracking?.onlyTasks;
+ if(onlyTasks&&chosen?.type!=='tasks')chosen=null;
  dx=Math.max(-bx,Math.min(dx,bx));dy=Math.max(-by,Math.min(dy,by));
+ if(chosen){
+  // 移动底图而非改写坐标，避免选中的点在缩放时跑出视口。
+  const x=w/2+(chosen.x/100-.5)*ww,y=h/2+(chosen.y/100-.5)*hh;
+  const padX=Math.min(w/4,chosen.type==='landmark'?94:82),padY=Math.min(h/3,72);
+  dx=Math.max(padX-x,Math.min(dx,w-padX-x));dy=Math.max(padY-y,Math.min(dy,h-padY-y))
+ }
  const left=(w-ww)/2+dx,top=(h-hh)/2+dy;
- Object.assign($('#scene').style,{width:ww+'px',height:hh+'px',left:left+'px',top:top+'px'});
- const order=['tasks','boss','landmark','extract','key','loot'],q=lower(locSearch),grid=[],candidates=[];
+ const layer=$('#markers'),bounds={width:ww+'px',height:hh+'px',transform:`translate(${left}px,${top}px)`};
+ Object.assign($('#scene').style,bounds);Object.assign(layer.style,bounds);
+ const q=lower(locSearch),grid=[],candidates=[];
+ const x0=-left*100/ww,x1=(w-left)*100/ww,y0=-top*100/hh,y1=(h-top)*100/hh;
  for(let i=0;i<activeMarkers.length;i++){
-  const m=activeMarkers[i],x=left+m.x*ww/100,y=top+m.y*hh/100;
-  if(x<0||y<0||x>w||y>h||!tags[m.type])continue;
-  const fav=has(stars,saveId(m)),prio=m===chosen?-5:fav?-1:order.indexOf(m.type);
+  const m=activeMarkers[i];
+  if(m.x<x0||m.x>x1||m.y<y0||m.y>y1||!tags[m.type]||onlyTasks&&m.type!=='tasks')continue;
+  const fav=has(stars,saveId(m)),prio=m===chosen?-5:fav?-1:pinOrder.indexOf(m.type);
   if(m!==chosen&&m.type!=='tasks'){
     if(q&&!matches(m,q)||mapFav&&!fav||!q&&!mapFav&&!visible[m.type])continue;
     if(floor!==0&&m.floor!=null&&m.floor!==floor)continue;
   }
-  candidates.push({m,x,y,prio,i,fav})
+  candidates.push({m,x:left+m.x*ww/100,y:top+m.y*hh/100,prio,i,fav})
  }
- let html='';const rest=[];candidates.sort((a,b)=>a.prio-b.prio);
+ // 用原始百分比定位。平移时只移动整层，图标与文字节点可以重复使用。
+ const shown=new Set(),rest=[];
+ function show({m,i,fav},offset=0,dot=false){
+  let button=pinNodes.get(m);
+  if(!button){
+   button=document.createElement('button');
+   button.dataset.pin=i;button.title=m.name;button.setAttribute('aria-label',m.name);
+   button.style.left=m.x+'%';button.style.top=m.y+'%';button.style.setProperty('--ink',tags[m.type][1]);
+   if(m.type==='landmark')button.textContent=m.name;else button.innerHTML=ic(m.type,17);
+   pinNodes.set(m,button)
+  }
+  const cls='pin '+(dot?'dot':m.type)+(m===chosen?' selected':'')+(fav?' saved':'');
+  if(button.className!==cls)button.className=cls;
+  const margin=offset?offset+'px':'';
+  if(button.style.marginTop!==margin)button.style.marginTop=margin;
+  if(!button.parentNode)layer.append(button);
+  shown.add(button)
+ }
+ candidates.sort((a,b)=>a.prio-b.prio);
 
  for(const p of candidates){
-   let {m,x,y,i,fav}=p,land=m.type==='landmark',txt=e(m.name),width=land?Math.min(165,m.name.length*14+13):29,height=land?23:29;
+   let {m,x,y}=p,land=m.type==='landmark',width=land?Math.min(165,m.name.length*14+13):29,height=land?23:29;
    const hit=(x,y)=>grid.some(g=>Math.abs(g.x-x)<(width+g.w)/2+2&&Math.abs(g.y-y)<(height+g.h)/2+2);
    if(hit(x,y)){
     if(land&&!hit(x,y-26)&&y>30){y-=26}
@@ -125,30 +217,58 @@ function paint(){
     else{rest.push(p);continue}
    }
    grid.push({x,y,w:width,h:height});
-   html+=`<button class="pin ${m.type} ${m===chosen?'selected':''} ${fav?'saved':''}" data-pin="${i}" style="left:${x}px;top:${y}px;--ink:${tags[m.type][1]}" title="${txt}" aria-label="${txt}">${land?txt:ic(m.type,17)}</button>`;
+   show(p,y-p.y)
  }
  for(const p of rest){
    if(grid.some(g=>Math.abs(g.x-p.x)<g.w/2+5&&Math.abs(g.y-p.y)<g.h/2+5))continue;
-   grid.push({x:p.x,y:p.y,w:8,h:8});html+=`<button class="pin dot" style="left:${p.x}px;top:${p.y}px;--ink:${tags[p.m.type][1]}" data-pin="${p.i}" title="${e(p.m.name)}" aria-label="${e(p.m.name)}"></button>`
+   grid.push({x:p.x,y:p.y,w:8,h:8});show(p,0,true)
  }
- $('#markers').innerHTML=html;
- $('#readout').innerHTML=`<b>${Math.round(zoom*100)}%</b> <span>${rest.length?'放大查看密集点位':'拖动平移 · 滚轮缩放'}</span>`;
- popup(left,top,ww,hh)
+ for(const button of [...layer.children])if(!shown.has(button))button.remove();
+ const readout=$('#readout'),percent=Math.round(zoom*100)+'%',hint=rest.length?'放大查看密集点位':'拖动平移 · 滚轮缩放';
+ if(!readout.firstChild)readout.innerHTML='<b></b><span></span>';
+ if(readout.firstChild.textContent!==percent)readout.firstChild.textContent=percent;
+ if(readout.lastChild.textContent!==hint)readout.lastChild.textContent=hint;
+ popup(left,top,ww,hh);
+ globalThis.tracking?.paint?.(left,top,ww,hh)
 }
 function popup(left,top,ww,hh){
  const pop=$('#pop');pop.hidden=!chosen;if(!chosen)return;
- const m=chosen,t=tags[m.type];
+ const m=chosen,t=tags[m.type],saved=has(stars,saveId(m));
+ if(popupMarker!==m||popupSaved!==saved){
+ popupMarker=m;popupSaved=saved;
  pop.innerHTML=`<button class="icon x" data-act="unselect" aria-label="关闭详情">${ic('close')}</button>
  <div class="row" style="color:${t[1]}">${ic(m.type)} ${t[0]} ${e(cur.floors?.[m.floor]?.name)}</div>
  <h3>${e(m.name)}</h3>${m.nameEn&&m.nameEn!==m.name?'<small>'+e(m.nameEn)+'</small>':''}<p>${e(m.detail)}</p>
- ${m.type==='tasks'?'<button class="textbutton" data-act="backTask">查看任务</button>':`<button class="textbutton" data-act="savePin">${ic('star',15)} ${has(stars,saveId(m))?'取消收藏':'收藏点位'}</button>`}
+ ${m.type==='tasks'?'<button class="textbutton" data-act="backTask">查看任务</button>':`<button class="textbutton" data-act="savePin">${ic('star',15)} ${saved?'取消收藏':'收藏点位'}</button>`}
  ${m.itemIds?.length?'<button class="textbutton" data-act="value">查看物价</button>':''}`;
- const mx=left+m.x*ww/100,my=top+m.y*hh/100;
- pop.style.left=Math.max(8,Math.min(w-pop.offsetWidth-10,mx+(mx>w*.55?-pop.offsetWidth-22:22)))+'px';
- pop.style.top=Math.max(8,Math.min(h-pop.offsetHeight-10,my-40))+'px';
+ }
+ const mx=left+m.x*ww/100,my=top+m.y*hh/100,pw=pop.offsetWidth;
+ const gap=m.type==='landmark'?Math.min(108,m.name.length*9+16):24;
+ const beside=Math.max(mx,w-mx)>=pw+gap+8;
+ pop.style.maxHeight=beside?'':Math.min(h*.7,Math.max(my,h-my)-34)+'px';
+ const px=beside?mx+(mx>w/2?-pw-gap:gap):mx-pw/2;
+ const py=beside?my-40:my+(my>h/2?-pop.offsetHeight-24:24);
+ pop.style.left=Math.max(8,Math.min(w-pw-8,px))+'px';
+ pop.style.top=Math.max(8,Math.min(h-pop.offsetHeight-8,py))+'px';
 }
 function chooser(){
- modal('<h2>选择地图</h2><div class="mapgrid">'+maps.map(m=>`<button class="thumb ${m.id===mapid?'picked':''}" data-map="${e(m.id)}"><img src="${e(m.image)}" alt=""><b>${e(m.name)}</b><small>${m.schematic?'坐标示意图':e(m.nameEn)}</small></button>`).join('')+'</div>','wide')
+ modal('<h2>选择地图</h2><div class="mapgrid">'+maps.map(m=>`<button class="thumb" data-map="${e(m.id)}" aria-current="${m.id===mapid}">
+  <b>${e(m.name)}</b><small>${m.schematic?'坐标示意图':e(m.nameEn)}</small>
+  <span class="preview" aria-hidden="true">${ic('map',25)}${m.thumbnail?`<img alt="" decoding="async" data-src="${e(m.thumbnail)}">`:''}</span>
+ </button>`).join('')+'</div>','wide');
+ // 原生 lazy 会提前拉取多屏图片。只在图像进入滚动区后赋值。
+ if(!window.IntersectionObserver)return;
+ const observer=new IntersectionObserver(entries=>{
+  for(const {target:img,isIntersecting,intersectionRatio} of entries){
+   if(!isIntersecting||!intersectionRatio||!dlg.open||!img.isConnected)continue;
+   observer.unobserve(img);
+   img.onload=()=>img.parentElement.classList.add('loaded');
+   img.onerror=()=>img.remove();
+   img.src=img.dataset.src
+  }
+ },{root:$('.mapgrid'),threshold:0.01});
+ $$('.thumb img').forEach(img=>observer.observe(img));
+ dlg.addEventListener('close',()=>observer.disconnect(),{once:true})
 }
 function mapEvents(){
  let last={},moving=false,prevDist=0;
@@ -229,7 +349,7 @@ function chooseMap(id,keep=false){if(!byId(id))return;mapid=id;save('map',id);if
 let mq='',sort='avg',cat='',favorites=false,subset=null,currentPage=1;const M={pve:'PvE',pvp:'PvP'};
 function money(n){return n>0?Math.round(n).toLocaleString('zh-CN')+' ₽':'—'}
 function priceOf(v){return v?.noFlea?'禁售':money(v?.last)}
-function picture(x){return `<span class="pic">${ic('box',22)}${x.icon?`<img alt="" src="${e(x.icon)}" referrerpolicy="no-referrer" loading="lazy">`:''}</span>`}
+function picture(x){return `<span class="pic">${ic('box',22)}${x.icon&&(!offline||navigator.onLine)?`<img alt="" src="${e(x.icon)}" referrerpolicy="no-referrer" loading="lazy">`:''}</span>`}
 function market(){
  const cats=[...new Set(prices.items.map(r=>r.category))].sort((a,b)=>a.localeCompare(b,'zh'));
  const recent=fmt(prices.updated[mode]);
@@ -282,7 +402,7 @@ function help(){
  <p>Boss 和物资只表示可能出现的区域。地图与商人任务取自常规模式，可能与赛季或 PvE 规则有差别。迷宫、破冰船、终点线是点位示意图，实验室坐标近似。${e(cur?.note)}</p>
  <h3>任务和价格</h3><p>主线按章节查阅，商人任务可按地图筛选。“仅地图”表示没有精确坐标。部分章节、前置条件或新版本内容尚未补齐。行情采用两个模式的独立快照，点击物品查看报价时间。“—”表示没有有效数据。</p>
  <h3>资料与授权</h3><p>${link('https://tarkov.dev/api','Tarkov.dev 数据')} · ${link('https://github.com/szepiz/tarkov-quest-data','szepiz 剧情坐标（CC0）')} · ${link('https://github.com/tarkovtracker-org/tarkov-data-overlay','剧情结构参考')}。主线资料据 2026 年 8 月社区记录整理，中文章节名为导览译名。</p>
- <p>${link('https://github.com/the-hideout/tarkov-dev-svg-maps','地图 © Shebuka 与项目贡献者')} · ${link('https://creativecommons.org/licenses/by-nc-sa/4.0/','CC BY-NC-SA 4.0')}。分层、调色及中文标记改编，限非商业使用。<a class="link" href="maps/SOURCES.md" target="_blank">完整来源与限制</a>。游戏及商标权利归 Battlestate Games 所有。</p>`)
+ <p>${link('https://github.com/the-hideout/tarkov-dev-svg-maps','地图 © Shebuka 与项目贡献者')} · ${link('https://creativecommons.org/licenses/by-nc-sa/4.0/','CC BY-NC-SA 4.0')}。分层、调色、缩略图及中文标记改编，限非商业使用。<a class="link" href="${offline?.credits||'maps/SOURCES.md'}" target="_blank">完整来源与限制</a>。游戏及商标权利归 Battlestate Games 所有。</p>`)
 }
 async function data(name){
  if(name==='tasks'&&!allTasks.length){
@@ -299,21 +419,23 @@ async function render(){
  for(const k in names)$('#nav-'+k).classList.toggle('active',k===page);
  $$('[data-mode]').forEach(b=>b.classList.toggle('active',mode===b.dataset.mode));
  try{
- if(!atlas.length){
-  atlas=await json('maps/maps.json');
+ if(page!=='market'&&!atlas.length){
+  const catalog=await json('maps/maps.json',a=>Array.isArray(a)&&a.length&&a.every(m=>m.markersFile&&m.floors?.length&&m.variants?.every(v=>v.markersFile)));
+  if(n!==epoch)return;
+  atlas=catalog;
   maps=atlas.flatMap(m=>[{...m,base:m.id},...m.variants.map(v=>({...m,...v,base:m.id}))])
  }
  if(page==='tasks'&&!allTasks.length||page==='market'&&!prices)el.innerHTML='<div class="empty">正在读取数据…</div>';
  await data(page);if(n!==epoch)return;
  ({map:mapPage,tasks:tasksPage,market})[page]();
- }catch(err){console.error(err);el.innerHTML='<div class="empty">暂时无法载入资料。请使用 HTTP 服务打开网站。 <button class="loc" data-act="retry">重试</button></div>'}
+ }catch(err){if(n!==epoch)return;console.error(err);el.innerHTML='<div class="empty">暂时无法载入资料。请使用 HTTP 服务打开网站。 <button class="loc" data-act="retry">重试</button></div>'}
 }
 async function actions(ev){
  const b=ev.target.closest('button,[data-item],input[data-step]');if(!b)return;
  const d=b.dataset,t=allTasks.find(x=>x.id===selected);
- if(d.mode){mode=d.mode;save('mode',mode);$$('[data-mode]').forEach(b=>b.classList.toggle('active',mode===b.dataset.mode));if(page==='map'&&st){filters();paint()}else if(page==='tasks'&&$('#tasklist'))tasklist();else render();return}
+ if(d.mode){mode=d.mode;save('mode',mode);$$('[data-mode]').forEach(b=>b.classList.toggle('active',mode===b.dataset.mode));if(page==='map'&&st?.isConnected){if(mapReady){filters();paint()}}else if(page==='tasks'&&$('#tasklist'))tasklist();else render();return}
  if(d.map)return chooseMap(d.map);
- if(d.layer){visible[d.layer]=!visible[d.layer];save('layers',visible);chosen=null;filters();paint();return}
+ if(d.layer){visible[d.layer]=!visible[d.layer];save('layers',visible);filters();paint();return}
  if(d.pin){chosen=activeMarkers[+d.pin];paint();return}
  if(d.target){focusPin(activeMarkers[+d.target]);return}
  if(d.group){guide=null;group=d.group;query=region=trader=statusFilter='';selected=null;tasksPage();return}
@@ -333,10 +455,10 @@ async function actions(ev){
   return
  }
  const act={
- retry:render,atlasinfo:help,close:()=>dlg.close(),choose:chooser,unselect:()=>{chosen=null;paint()},
- in:()=>scaleAt(zoom*1.4),out:()=>scaleAt(zoom/1.4),fit,expand:()=>{$('#mapview').classList.toggle('big');fit()},
+ retry:render,retryLayer:loadLayer,atlasinfo:help,close:()=>dlg.close(),choose:chooser,unselect:()=>{chosen=null;paint()},
+ in:()=>scaleAt(zoom*1.4),out:()=>scaleAt(zoom/1.4),fit,expand:()=>{$('#mapview').classList.toggle('big');fit(true)},
  layers:()=>$('#mapview').classList.toggle('drawer'),
- toggle:()=>{let v=!Object.values(visible).every(Boolean);for(const k in visible)visible[k]=v;save('layers',visible);chosen=null;filters();paint()},
+ toggle:()=>{let v=!Object.values(visible).every(Boolean);for(const k in visible)visible[k]=v;save('layers',visible);filters();paint()},
  savePin:()=>{flip('stars',stars,saveId(chosen));filters();paint()},
  fav:()=>{mapFav=!mapFav;chosen=null;filters();paint()},list:()=>{listOpen=true;filters()},clearFind:()=>{listOpen=false;mapFav=false;locSearch=$('#loc').value='';filters();paint()},
  backTask:()=>{selected=guide.t.id;go('tasks')},cancelGuide:()=>{guide=null;mapPage()},
@@ -350,7 +472,7 @@ $('#help').onclick=help;
 dlg.addEventListener('click',ev=>{if(ev.target===dlg){const r=dlg.getBoundingClientRect();if(ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom)dlg.close()}});
 document.addEventListener('error',ev=>{if(ev.target.matches?.('.pic img')) ev.target.remove()},true);
 document.addEventListener('click',actions);
-window.addEventListener('resize',fit);
+window.addEventListener('resize',()=>fit(true));
 window.addEventListener('hashchange',render);
 render();
 

@@ -22,15 +22,27 @@ with ThreadingHTTPServer(("127.0.0.1",0),partial(Handler,directory=str(base/"pub
     try:
         opener = build_opener(ProxyHandler({}))
         url = f"http://127.0.0.1:{server.server_port}/tarkov-raidbook/"
-        for path in ("","app.js","style.css","maps/maps.json","data/story.json","data/items.json","data/tasks.json"):
+        def fetch(path):
             with opener.open(url+path, timeout=10) as response:
                 body = response.read()
-                assert response.status == 200 and len(body)>100
-                if path.endswith(".json"):
-                    assert json.loads(body)
+                file = path.split('?')[0] or "index.html"
+                assert response.status == 200 and body == (base/"public"/file).read_bytes(), path
+                if file.endswith(".json"):
+                    return json.loads(body)
                 if not path:
                     assert b'src="app.js"' in body and b'href="style.css"' in body
-        print("OK: project subpath, web assets and all data feeds.")
+                return body
+
+        paths = ["", "app.js", "style.css", "brand.svg", "contour.svg",
+                 "maps/SOURCES.md", "maps/LICENSE-CC-BY-NC-SA-4.0.md", "maps/LICENSE-tarkov-dev.txt",
+                 "maps/SVG-README.md", "data/story.json", "data/items.json", "data/tasks.json"]
+        for scene in fetch("maps/maps.json"):
+            paths.append(scene['thumbnail'])
+            paths.extend(f['image'] for f in scene['floors'])
+            paths.extend(v['markersFile'] for v in [scene, *scene['variants']])
+        for path in paths:
+            assert fetch(path), path
+        print(f"OK: {len(paths)+1} responses under project subpath, including versioned map assets.")
     finally:
         server.shutdown()
         thread.join()

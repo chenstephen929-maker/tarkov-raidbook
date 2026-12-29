@@ -10,6 +10,8 @@
 
 迷宫、破冰船、终点线使用公开点位重新绘制的坐标分布示意图，没有复制第三方平面图或卫星瓦片。网格颜色表示已知点位的空间聚集程度，浅色小点表示源数据中的位置，非房间、墙体、可行路线或刷新概率。破冰船轮廓为概略示意。迷宫中红色与绿色区域分别来自危险区和撤离区边界。
 
+选图面板的 WebP 缩略图由本站调色后的总览 SVG 等比缩小生成。社区底图的缩略图沿用上述署名、非商业限制与 CC BY-NC-SA 4.0 许可。变体共用相应场景的底图和预览，点位拆为独立文件，坐标与楼层索引保持不变。
+
 ## 数据和坐标
 
 - 地图边界、旋转角、地标、楼层高度区间来自 [tarkov.dev 的地图配置](https://github.com/the-hideout/tarkov-dev/blob/e8f91c132bb6004e00247a7039826ee08971c2a6/src/data/maps.json)，版权归 Oskar Risberg 等贡献者，随附 [MIT 许可](LICENSE-tarkov-dev.txt)。实验室 SVG 与当前瓦片图不同，按 [TarkovTracker 早期参数](https://github.com/TarkovTracker/tarkovdata/blob/master/maps.json) 和主要出口、房锁近似校准，可能有偏移。

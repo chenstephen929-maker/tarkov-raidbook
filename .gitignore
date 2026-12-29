@@ -15,6 +15,7 @@ cache/
 tools/raw/
 tools/atlas/sources/
 tools/atlas/maps/
+tools/node_modules/
 tools/atlas/*-tree.json
 *.bak
 *.part

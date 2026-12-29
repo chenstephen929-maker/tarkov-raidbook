@@ -21,7 +21,7 @@
 
     python -m http.server 8744 --bind 127.0.0.1 --directory public
 
-网页运行无需账号、数据库或 Node.js。public 约 10 MB，商人任务、行情及楼层图按需加载。物品图标由 assets.tarkov.dev 提供，加载失败时显示通用图标。仅公开 public，不要把脚本、原始缓存或备份放入网站根目录。
+网页运行无需账号、数据库或 Node.js。public 约 10 MB。战术地图只读取轻量目录、当前地图的点位和当前楼层的 SVG。打开选图面板后，只有可见的 WebP 缩略图会下载。预览缺失时仍可按名称选图。商人任务及行情在使用时加载。物品图标由 assets.tarkov.dev 提供，加载失败时显示通用图标。仅公开 public，不要把脚本、原始缓存或备份放入网站根目录。
 
 ## 两台服务器如何分工
 
@@ -47,7 +47,7 @@
     17 * * * * cd /srv/raidbook && python3 tools/update_prices.py --out public/data/items.json
     43 4 * * * cd /srv/raidbook && python3 tools/refresh_tasks.py --cache cache/tasks --output public/data/tasks.json
 
-地图重建见 tools/atlas/BUILD.md，源码版本固定。重建后请核对标记、颜色和楼层再更新 public/maps。站点对原底图做了调色，单纯用地图构建脚本重建时会恢复社区底色。主线保留在 public/data/story.json，为独立人工整理的中文章节表，不随商人任务自动更新。
+地图目录、点位、缩略图和调色后的 SVG 已随仓库提供。修改点位文件后运行 `python3 tools/atlas/pack.py` 更新内容版本，再执行 `sh tools/check.sh`。更新总览图、重建社区数据和浏览器回归的步骤见 [地图重建与校验](tools/atlas/BUILD.md)。部署时请同步发布整个 `public/`，并让 CDN 保留资源 URL 的 `v` 查询参数。主线保留在 public/data/story.json，为独立人工整理的中文章节表，不随商人任务自动更新。
 
 ## 数据范围和授权
 

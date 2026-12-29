@@ -7,26 +7,32 @@ out=root/'build'
 out.mkdir(exist_ok=True)
 dst=root/'public'
 html=(dst/'index.html').read_text('utf8')
+html=html.replace('<link rel="preload" href="maps/maps.json" as="fetch" crossorigin>','')
 js=(dst/'app.js').read_text('utf8')
 css=(dst/'style.css').read_text('utf8')
-def svg(name):
- return 'data:image/svg+xml;base64,'+base64.b64encode((dst/name).read_bytes()).decode()
+def image(name,kind='svg+xml'):
+ return f'data:image/{kind};base64,'+base64.b64encode((dst/name).read_bytes()).decode()
 data={f.relative_to(dst).as_posix():json.loads(f.read_text('utf8')) for f in dst.rglob('*.json')}
 svgfiles={f.relative_to(dst).as_posix():f.read_text('utf8') for f in (dst/'maps').glob('*.svg')}
+for scene in data['maps/maps.json']:
+ for entry in [scene,*scene['variants']]:
+  assert data[entry['markersFile'].split('?')[0]]['id']==entry['id']
+ for floor in scene['floors']:
+  floor['image']=floor['image'].split('?')[0]
+  assert floor['image'] in svgfiles
+ scene['thumbnail']=image(scene['thumbnail'].split('?')[0],'webp')
 def dump(x):
  return json.dumps(x,ensure_ascii=False,separators=(',',':')).replace('<','\\u003c').replace('\u2028','\\u2028').replace('\u2029','\\u2029')
 credits='\n\n'.join(f.read_text('utf8') for f in sorted((dst/'maps').glob('*')) if f.suffix in ('.txt','.md'))
 pre='const bundles='+dump(data)+';\nconst rawSvg='+dump(svgfiles)+';\nconst originText=URL.createObjectURL(new Blob(['+dump(credits)+'],{type:"text/plain;charset=utf-8"}));\n'
 pre+='''const svgPaths=Object.fromEntries(Object.entries(rawSvg).map(([k,s])=>[k,URL.createObjectURL(new Blob([s],{type:"image/svg+xml"}))]));
 for(const m of bundles['maps/maps.json']){
- m.image=svgPaths[m.image];
  for(const f of m.floors) f.image=svgPaths[f.image];
+ m.image=m.floors[0].image;
 }
+globalThis.raidbookOffline={data:bundles,credits:originText};
 '''
-js=js.replace("const json=async url=>{const r=await fetch(url);","const json=async url=>{if(bundles[url])return bundles[url];const r=await fetch(url);")
-js=js.replace('href="maps/SOURCES.md"','href="$'+'{originText}"')
-js=js.replace('x.icon?','x.icon&&navigator.onLine?')
-html=html.replace('brand.svg',svg('brand.svg')).replace('<link rel="stylesheet" href="style.css">','<style>'+css.replace('url(contour.svg)','url('+svg('contour.svg')+')')+'</style>')
+html=html.replace('brand.svg',image('brand.svg')).replace('<link rel="stylesheet" href="style.css">','<style>'+css.replace('url(contour.svg)','url('+image('contour.svg')+')')+'</style>')
 html=html.replace('<script src="app.js"></script>','<script>\n'+pre+js+'</script>')
 assert html.count('</script>')==1
 (out/'Raidbook.html').write_text(html,encoding='utf8')
